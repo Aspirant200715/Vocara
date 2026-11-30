@@ -13,7 +13,7 @@ from urllib.parse import quote_plus
 from pydantic import ValidationError
 from rapidfuzz import fuzz, process
 
-from . import config
+from . import config, hinglish
 from .actions import validate_action
 
 log = logging.getLogger("vocara.rules")
@@ -32,13 +32,13 @@ _SLIPS = [
 _QUOTES = str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"'})
 
 _LEAD_FILLER = re.compile(
-    r"^(?:(?:uh+|um+|erm?|hey|hi|ok(?:ay)?|alright|so|well|and|then|also|please|kindly|just|can you|could you|would you|"
+    r"^(?:(?:uh+|um+|erm?|hey|hi|ok(?:ay)?|alright|so|well|and|then|also|please|kindly|just|zara|kripya|can you|could you|would you|"
     r"will you|i want you to|i want to|i would like to|i'd like to|i need you to|go ahead and|let's|lets)"
     r"\b[\s,.:;!?-]*)+",
     re.I,
 )
 _TRAIL_FILLER = re.compile(r"(?:[\s,.:;!?]+(?:please|for me|thanks|thank you|now|and|then))+[\s.!?]*$", re.I)
-_EDGE_PUNCT = " \t,;.!?"
+_EDGE_PUNCT = " \t,;.!?\u0964"  # \u0964 is the Devanagari full stop
 
 
 def normalize(text: str) -> str:
@@ -67,12 +67,14 @@ _VERBS = (
     r"open|launch|run|visit|search|look up|google|go to|go back|click|tap|scroll|type|write|press|hit|send|"
     r"new chat|show|hide|stop|back|select|switch|start"
 )
-_TYPE_START = re.compile(r"^(?:type|write|dictate)\b", re.I)
+_TYPE_START = re.compile(r"^(?:(?:type|write|dictate|likho)\b|लिखो(?=\s|$))", re.I)
 _FREE_START = re.compile(r"^(?:search|look\s+up|lookup|google|press|hit)\b", re.I)
 
-_SEP_PUNCT = re.compile(r"[,;.!?]+(?:\s+|$)")
-_SEP_THEN = re.compile(r"\s+(?:and\s+)?then\s+|\s+(?:and\s+)?after\s+that\s+|\s+afterwards\s+", re.I)
-_SEP_AND_ALWAYS = re.compile(r"\s+and\s+", re.I)
+_SEP_PUNCT = re.compile(r"[,;.!?\u0964]+(?:\s+|$)")
+_SEP_THEN = re.compile(
+    r"\s+(?:and\s+)?then\s+|\s+(?:and\s+)?after\s+that\s+|\s+afterwards\s+|\s+(?:%s)\s+" % hinglish.THEN_WORDS, re.I
+)
+_SEP_AND_ALWAYS = re.compile(r"\s+(?:and|%s)\s+" % hinglish.AND_WORDS, re.I)
 _SEP_AND_VERB = re.compile(r"\s+and\s+(?=(?:%s)\b)" % _VERBS, re.I)
 
 _NEW_CHAT = r"(?:(?:start|open|begin|create|make)\s+(?:a\s+)?)?new\s+(?:chat|conversation|thread)"
@@ -99,8 +101,17 @@ _TRAIL_SEND_B = re.compile(
 )
 
 
+_TRAIL_SEND_H = re.compile(
+    r"(?:[,;.\u0964]+\s*|\s+(?:%s|%s)\s+)(%s)[\s.!?\u0964]*$"
+    % (hinglish.THEN_WORDS, hinglish.AND_WORDS, hinglish.SEND_WORDS),
+    re.I,
+)
+# "elon musk search karo": an English command word followed by a Hindi verb ends a clause, not starts one.
+_HINDI_DO = re.compile(r"\S+\s+(?:karo|kar\s+do|kijiye|करो|कर\s+दो)(?:\s|$)", re.I)
+
+
 def _split_trailing_send(text: str) -> tuple:
-    for rx in (_TRAIL_SEND_A, _TRAIL_SEND_B):
+    for rx in (_TRAIL_SEND_A, _TRAIL_SEND_B, _TRAIL_SEND_H):
         m = rx.search(text)
         if m:
             return text[: m.start()].rstrip(), re.sub(r"\s+", " ", m.group(1).lower())
@@ -118,7 +129,7 @@ def _first_cut(rest: str, free: bool) -> Optional[tuple]:
         if m.start() == 0:
             continue
         prev = rest[: m.start()].split()[-1].lower().strip(_EDGE_PUNCT)
-        if prev in _BLOCK_PREV:
+        if prev in _BLOCK_PREV or _HINDI_DO.match(rest, m.start()):
             continue
         candidates.append((m.start(), m.start()))
         break
@@ -381,7 +392,9 @@ _PATTERNS = [
 ]
 _PATTERNS = [(re.compile(p, re.I), h) for p, h in _PATTERNS]
 
-_TYPE_RE = re.compile(r"^(?:type|write|dictate)\b[\s,.:;!?-]*(?P<text>.*)$", re.I | re.S)
+_TYPE_RE = re.compile(
+    r"^(?:(?:type|write|dictate|likho)\b|लिखो(?=\s|$))[\s,.:;!?\u0964-]*(?P<text>.*)$", re.I | re.S
+)
 _DISFLUENCY = re.compile(r"\b(?:uh+|um+|erm?|hmm+)\b[,.]?\s*", re.I)
 
 
@@ -397,6 +410,11 @@ def _parse_type(clause: str) -> Optional[list]:
 
 def parse_clause(clause: str) -> Optional[list]:
     """Actions for one clause, or None if it is not understood or fails validation."""
+    base = _LEAD_FILLER.sub("", clause.strip()).strip(_EDGE_PUNCT)
+    if not _TYPE_START.match(base):  # dictated text is never rewritten
+        translated = hinglish.translate(base)
+        if translated is not None:
+            clause = translated
     if _TYPE_START.match(_LEAD_FILLER.sub("", clause.strip())):
         actions = _parse_type(clause)
     else:

@@ -172,9 +172,9 @@ def test_empty_input_does_nothing(phrase):
     assert interpret(phrase) == {"transcript": phrase, "mode": "rules", "actions": [], "unmatched": []}
 
 
-def test_hindi_is_unmatched_until_phase_5():
-    r = interpret("विकिपीडिया खोलो")
-    assert r["actions"] == [] and r["unmatched"] == ["विकिपीडिया खोलो"]
+def test_unknown_hindi_is_unmatched():
+    r = interpret("कुछ भी नहीं")
+    assert r["actions"] == [] and r["unmatched"] == ["कुछ भी नहीं"]
 
 
 def test_dangerous_urls_are_never_emitted():
