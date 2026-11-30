@@ -115,3 +115,57 @@ def test_no_new_chat_shortcut_is_reported():
     agent.execute({"type": "open_url", "url": "https://example.com"})
     with pytest.raises(Failure, match="new chat"):
         agent.execute({"type": "press", "keys": "new_chat"})
+
+
+# --- tab and focus handling (feedback: searches replaced the Vocara tab) ---
+
+def test_a_new_run_never_reuses_the_active_tab():
+    agent, io = make()
+    agent.begin_run([{"type": "open_url", "url": "https://www.youtube.com"}])
+    agent.execute({"type": "open_url", "url": "https://www.youtube.com"})
+    agent.begin_run([{"type": "search", "query": "lofi"}])  # next command: the Vocara tab is in front
+    io.calls.clear()
+    agent.execute({"type": "search", "query": "lofi"})
+    assert io.calls[0] == ("open_url", "https://www.youtube.com/results?search_query=lofi")
+    assert ("hotkey", "ctrl", "l") not in io.calls
+
+
+def test_open_site_then_search_in_one_run_uses_that_site():
+    agent, io = make()
+    agent.begin_run([])
+    agent.execute({"type": "open_url", "url": "https://www.google.com"})
+    agent.execute({"type": "search", "query": "cats"})
+    assert io.calls[0] == ("open_url", "https://www.google.com")
+    assert ("write", "https://www.google.com/search?q=cats") in io.calls
+
+
+def test_plain_search_with_no_site_opens_google_in_a_new_tab():
+    agent, io = make()
+    agent.begin_run([{"type": "search", "query": "apple fold reviews"}])
+    agent.execute({"type": "search", "query": "apple fold reviews"})
+    assert io.calls == [("open_url", "https://www.google.com/search?q=apple+fold+reviews")]
+
+
+def test_typing_in_a_later_command_brings_the_app_back():
+    agent, io = make()
+    agent.execute({"type": "open_app", "name": "claude"})
+    io.calls.clear()
+    agent.begin_run([{"type": "type", "text": "hello"}])
+    assert io.calls[0] == ("activate", "Claude")
+
+
+def test_refocus_failure_stops_the_run():
+    agent, io = make(title="Vocara - Google Chrome")
+    agent.app = "claude"
+    with pytest.raises(Failure, match="Hands-free"):
+        agent.begin_run([{"type": "type", "text": "hello"}])
+
+
+def test_section_in_a_later_command_opens_the_article_in_a_new_tab():
+    agent, io = make()
+    agent.execute({"type": "open_url", "url": "https://en.wikipedia.org"})
+    agent.execute({"type": "search", "query": "Elon Musk"})
+    agent.begin_run([{"type": "goto_section", "heading": "spacex"}])
+    io.calls.clear()
+    agent.execute({"type": "goto_section", "heading": "spacex", "anchor": "Spacex"})
+    assert io.calls[0] == ("open_url", "https://en.wikipedia.org/w/index.php?go=Go&search=Elon+Musk#Spacex")

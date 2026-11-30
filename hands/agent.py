@@ -33,6 +33,19 @@ NO_OPS = {"stop", "stop_listening", "dictation", "confirm"}  # handled by the qu
 RISKY = {"alt+f4", "ctrl+w", "ctrl+q", "ctrl+shift+w", "cmd+w", "cmd+q", "cmd+shift+w", "win+d", "win+l"}
 SCROLL_UNIT = {"Windows": 120, "Darwin": 3, "Linux": 1}  # pyautogui wheel units per notch
 WIKI_SEARCH = "https://en.wikipedia.org/w/index.php?go=Go&search="
+GOOGLE_SEARCH = "https://www.google.com/search?q="
+# "search X" while on one of these sites goes straight to that site's results page.
+SITE_SEARCH = {
+    "wikipedia.org": WIKI_SEARCH,
+    "youtube.com": "https://www.youtube.com/results?search_query=",
+    "github.com": "https://github.com/search?q=",
+    "amazon.": "https://www.amazon.com/s?k=",
+    "reddit.com": "https://www.reddit.com/search/?q=",
+    "stackoverflow.com": "https://stackoverflow.com/search?q=",
+    "bing.com": "https://www.bing.com/search?q=",
+    "duckduckgo.com": "https://duckduckgo.com/?q=",
+    "google.": GOOGLE_SEARCH,
+}
 
 
 class Failure(Exception):
@@ -80,6 +93,22 @@ class RealBackend:
         except Exception:
             return None
 
+    def activate(self, title):
+        """Bring the first window whose title contains `title` to the front (Windows)."""
+        try:
+            windows = self.gui.getWindowsWithTitle(title)
+        except Exception:
+            return False
+        for w in windows:
+            try:
+                if w.isMinimized:
+                    w.restore()
+                w.activate()
+                return True
+            except Exception:
+                continue
+        return False
+
     def sleep(self, s):
         time.sleep(s)
 
@@ -99,37 +128,77 @@ class DryBackend:
     def active_title(self):
         return self.title
 
+    def activate(self, title):
+        self.calls.append(("activate", title))
+        return True
+
     def sleep(self, s):
         pass
 
 
 class Agent:
-    def __init__(self, apps: dict, backend, os_name=None, focus_delay=1.5):
+    def __init__(self, apps: dict, backend, os_name=None, focus_delay=1.5, page_delay=2.0):
         self.apps, self.io = apps, backend
         self.os = os_name or platform.system()
         self.mod = "command" if self.os == "Darwin" else "ctrl"
         self.focus_delay = focus_delay
+        self.page_delay = page_delay  # seconds for a new tab or page to load before the next keystroke
         self.app = None      # app name whose shortcuts apply
         self.site = None     # host of the page the browser is on
         self.article = None  # last Wikipedia search
-        self.in_browser = False
+        # True only for a tab this agent opened during the current run. The Vocara tab itself is
+        # usually in front at the start of a run (you just clicked its mic), so a run never reuses
+        # whatever tab happens to be active.
+        self.tab_open = False
+
+    def begin_run(self, actions: list):
+        """Called before every run of actions."""
+        self.tab_open = False
+        first = next((a.get("type") for a in actions if a.get("type") not in NO_OPS), None)
+        # "type hello" said after "open claude": clicking Vocara's mic moved focus away, so bring the app back.
+        if first in ("type", "press", "scroll") and self.app and self.app != "browser":
+            self.refocus(self.app)
+
+    def refocus(self, name):
+        spec = self.apps.get(name) or {}
+        title = spec.get("window_title")
+        if self.os == "Windows" and title:
+            self.io.activate(title)
+            self.io.sleep(0.5)
+            actual = self.io.active_title()
+            if actual is not None and title.lower() not in actual.lower():
+                raise Failure(f"Could not bring {name} back to the front. Hands-free mode keeps it there.")
+        elif self.os == "Darwin" and (spec.get("launch") or {}).get("mac"):
+            self.io.launch(["open", "-a", spec["launch"]["mac"]])
+            self.io.sleep(0.5)
 
     # ------------------------------------------------------------ helpers
     def keys(self, combo: str) -> list:
         mapping = {"cmd": "command" if self.os == "Darwin" else "ctrl", "win": "win", "escape": "esc"}
         return [mapping.get(k, k) for k in combo.lower().split("+") if k]
 
-    def navigate(self, url):
-        """Reuse the current browser tab when we are in one, otherwise open a new tab."""
-        if self.in_browser:
-            self.io.hotkey(self.mod, "l")
-            self.io.sleep(0.2)
-            self.io.write(url)
-            self.io.hotkey("enter")
-        else:
-            self.io.open_url(url)
-        self.in_browser, self.app = True, "browser"
+    def open_tab(self, url):
+        self.io.open_url(url)
+        self.io.sleep(self.page_delay)  # let the new tab come to the front and load
+        self.tab_open, self.app = True, "browser"
         self.site = urlparse(url).hostname
+
+    def navigate(self, url):
+        """Reuse the tab this run opened; otherwise open a new tab (never the Vocara tab)."""
+        if not self.tab_open:
+            self.open_tab(url)
+            return
+        self.io.hotkey(self.mod, "l")
+        self.io.sleep(0.2)
+        self.io.write(url)
+        self.io.hotkey("enter")
+        self.io.sleep(self.page_delay)
+        self.site = urlparse(url).hostname
+
+    def search_url(self, query):
+        host = self.site or ""
+        base = next((b for key, b in SITE_SEARCH.items() if key in host), GOOGLE_SEARCH)
+        return base + quote_plus(query)
 
     def find_in_page(self, text):
         self.io.hotkey(self.mod, "f")
@@ -160,8 +229,8 @@ class Agent:
         url = a["url"]
         if not url.startswith(("https://", "http://")):
             raise Failure("Only web addresses can be opened.")
-        self.io.open_url(url)
-        self.in_browser, self.app, self.site, self.article = True, "browser", urlparse(url).hostname, None
+        self.open_tab(url)
+        self.article = None
         return f"Opened {self.site}"
 
     def do_open_app(self, a):
@@ -170,8 +239,7 @@ class Agent:
         if not spec:
             raise Failure(f"{name} is not in hands/apps.yaml yet.")
         if spec.get("url"):
-            self.io.open_url(spec["url"])
-            self.in_browser = True
+            self.open_tab(spec["url"])
         else:
             target = (spec.get("launch") or {}).get({"Windows": "windows", "Darwin": "mac"}.get(self.os, "linux"))
             if not target:
@@ -183,7 +251,7 @@ class Agent:
             else:
                 argv = shlex.split(target)
             self.io.launch(argv)
-            self.in_browser = False
+            self.tab_open = False
         self.app, self.site, self.article = name, None, None
         self.io.sleep(spec.get("focus_delay", self.focus_delay))
         expected = spec.get("window_title")
@@ -196,22 +264,23 @@ class Agent:
 
     def do_search(self, a):
         q = a["query"]
-        if self.site and "wikipedia.org" in self.site:
-            self.navigate(WIKI_SEARCH + quote_plus(q))
+        url = self.search_url(q)  # on the site this agent last opened, else Google; new tab unless this run opened one
+        self.navigate(url)
+        if "wikipedia.org" in url:
             self.article = q
             return f"Searched Wikipedia for {q}"
-        self.navigate("https://www.google.com/search?q=" + quote_plus(q))
-        return f"Searched for {q}"
+        return f"Searched {self.site} for {q}"
 
     def do_goto_section(self, a):
         heading = a["heading"]
-        if not self.in_browser:
-            raise Failure("Jumping to a section works in a browser page.")
+        wiki = self.article and self.site and "wikipedia.org" in self.site
         # A cased heading ("SpaceX") likely matches the Wikipedia anchor; otherwise use find-in-page.
-        if self.article and self.site and "wikipedia.org" in self.site and heading != heading.lower():
+        if wiki and (heading != heading.lower() or not self.tab_open):
             self.navigate(WIKI_SEARCH + quote_plus(self.article) + "#" + a.get("anchor", heading.replace(" ", "_")))
-        else:
+        elif self.tab_open:
             self.find_in_page(heading)
+        else:
+            raise Failure("Open a page first, for example: open Wikipedia, search Elon Musk and go to SpaceX.")
         return f"Went to {heading}"
 
     def do_type(self, a):
@@ -265,6 +334,10 @@ async def serve(agent: Agent, server: str, code: str, dry_run: bool):
         while True:
             run_id, actions, start = await queue.get()
             skip = None
+            try:
+                await asyncio.to_thread(agent.begin_run, actions)
+            except Failure as err:
+                skip = str(err)
             for i, action in enumerate(actions):
                 if epoch != start:
                     ok, message = False, "Stopped"
@@ -319,13 +392,14 @@ def main():
     p.add_argument("--code", help="pairing code (default: a random 6-digit code)")
     p.add_argument("--apps", default=str(Path(__file__).with_name("apps.yaml")))
     p.add_argument("--focus-delay", type=float, default=1.5, help="seconds to wait after opening an app")
+    p.add_argument("--page-delay", type=float, default=2.0, help="seconds to wait for a browser tab to load")
     p.add_argument("--dry-run", action="store_true", help="log actions instead of performing them")
     args = p.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 
     code = args.code or f"{secrets.randbelow(10**6):06d}"
     backend = DryBackend() if args.dry_run else RealBackend()
-    agent = Agent(load_apps(Path(args.apps)), backend, focus_delay=args.focus_delay)
+    agent = Agent(load_apps(Path(args.apps)), backend, focus_delay=args.focus_delay, page_delay=args.page_delay)
     if agent.os == "Linux":
         print("Note: pyautogui is unreliable under Wayland. An X11 session works best.")
     print(f"\n  Vocara pairing code: {code}\n  Type it into the Desktop panel in the browser.\n")
