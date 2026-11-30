@@ -117,6 +117,13 @@ CASES = [
     ("stop dictation", [{"type": "dictation", "on": False}]),
     ("yes", [{"type": "confirm"}]),
     ("press alt f4", [press("alt+f4")]),
+    # --- sites: open then search (feedback: only the first step ran) ---
+    ("go to google and search for cats", [{"type": "open_url", "url": "https://www.google.com"}, search("cats")]),
+    ("go to google, type cats and press enter", [{"type": "open_url", "url": "https://www.google.com"}, search("cats")]),
+    ("open youtube and type lofi music", [{"type": "open_url", "url": "https://www.youtube.com"}, search("lofi music")]),
+    ("search lofi music on youtube", [{"type": "open_url", "url": "https://www.youtube.com"}, search("lofi music")]),
+    ("search for restaurants in delhi", [search("restaurants in delhi")]),
+    ("open claude and type hello", [app("claude"), typ("hello")]),  # apps keep real typing
     # --- regressions from edge-case probing ---
     ("open wikipedia and", [WIKI]),  # dangling connector
     ("stop stop", [{"type": "stop"}]),

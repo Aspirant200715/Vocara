@@ -51,5 +51,9 @@ KNOWN_SITES = {
 
 SEARCH_URL = "https://www.google.com/search?q="
 
+# Sites with a search page. Right after opening one, "type X (and press enter)" means "search X".
+SEARCHABLE_HOSTS = ("wikipedia.org", "google.com", "youtube.com", "github.com", "amazon.com", "reddit.com",
+                    "stackoverflow.com", "bing.com", "duckduckgo.com")
+
 APP_FUZZY_CUTOFF = 85
 SITE_FUZZY_CUTOFF = 88

@@ -326,6 +326,17 @@ def _h_search(m):
     return [{"type": "search", "query": q}] if q and q.lower() not in _SEARCH_NOISE else None
 
 
+def _h_search_on(m):
+    """'search cats on youtube' -> open YouTube, then search there. Unknown 'on X' stays part of the query."""
+    q, site = _clean_arg(m.group("q")), _clean_arg(m.group("site"))
+    if not q or q.lower() in _SEARCH_NOISE:
+        return None
+    url = resolve_site(site, fallback=False)
+    if url and any(h in url for h in config.SEARCHABLE_HOSTS):
+        return [{"type": "open_url", "url": url}, {"type": "search", "query": q}]
+    return [{"type": "search", "query": f"{q} {m.group('prep')} {site}"}]
+
+
 def _h_goto(m):
     target = _clean_arg(m.group("t"))
     is_section = bool(re.search(r"\s+(?:section|part|heading|header)$", target, re.I))
@@ -384,6 +395,8 @@ _PATTERNS = [
     (r"^(?:click|tap|select|choose)(?:\s+on)?\s+(?P<l>.+)$", _h_click),
     (r"^(?:scroll|move|go|page)(?:\s+the\s+page)?(?:\s+all\s+the\s+way)?(?:\s+to)?(?:\s+the)?"
      r"\s+(?P<d>up|down|left|right|top|bottom|end)(?:\s+of\s+(?:the\s+)?(?:page|screen))?(?P<rest>.*)$", _h_scroll),
+    (r"^(?:search|look\s+up|lookup|find)(?:\s+for)?\s+(?P<q>.+?)\s+(?P<prep>on|in)\s+(?P<site>[\w.-]+(?:\s+[\w.-]+)?)$",
+     _h_search_on),
     (r"^(?:search(?:\s+(?:the\s+)?(?:web|google|online|internet))?(?:\s+(?:for|about|up))?|look\s+up|lookup|google)"
      r"\s+(?P<q>.+)$", _h_search),
     (r"^(?:go\s+to|goto|jump\s+to|navigate\s+to|switch\s+to|take\s+me\s+to|scroll\s+to)(?:\s+the)?\s+(?P<t>.+)$",
@@ -433,6 +446,24 @@ def parse_clause(clause: str) -> Optional[list]:
         return None
 
 
+def _fold_site_typing(actions: list) -> list:
+    """'go to google, type cats, press enter': a page that just opened has no focused text box,
+    so typing right after opening a searchable site becomes a search on that site."""
+    out, i = [], 0
+    while i < len(actions):
+        a = actions[i]
+        out.append(a)
+        nxt = actions[i + 1] if i + 1 < len(actions) else None
+        if a["type"] == "open_url" and any(h in a["url"] for h in config.SEARCHABLE_HOSTS)                 and nxt and nxt["type"] == "type":
+            out.append({"type": "search", "query": nxt["text"]})
+            i += 2
+            if i < len(actions) and actions[i] == {"type": "press", "keys": "enter"}                     or i < len(actions) and actions[i] == {"type": "press", "keys": "send"}:
+                i += 1
+            continue
+        i += 1
+    return out
+
+
 _BARE_HEADING = re.compile(r"[A-Za-z][A-Za-z' -]*")
 
 
@@ -457,6 +488,7 @@ def interpret(transcript: str) -> dict:
                 continue
             result["actions"].extend(actions)
             previous = actions[-1]["type"]
+        result["actions"] = _fold_site_typing(result["actions"])
     except Exception:  # an interpreter bug must never take the app down
         log.exception("interpret failed for %r", transcript)
         result["actions"] = []
