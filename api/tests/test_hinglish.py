@@ -50,6 +50,7 @@ CASES = [
     ("क्लॉड खोलो। नया चैट। नमस्ते लिखो और भेजो",
      [{"type": "open_app", "name": "claude"}, {"type": "press", "keys": "new_chat"}, typ("नमस्ते"), SEND]),
     ("zara wikipedia kholo", [WIKI]),
+    ("youtube pe cats search karo", [{"type": "open_url", "url": "https://www.youtube.com"}, {"type": "search", "query": "cats"}]),
 ]
 
 

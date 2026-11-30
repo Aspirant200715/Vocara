@@ -131,6 +131,8 @@ def _first_cut(rest: str, free: bool) -> Optional[tuple]:
         prev = rest[: m.start()].split()[-1].lower().strip(_EDGE_PUNCT)
         if prev in _BLOCK_PREV or _HINDI_DO.match(rest, m.start()):
             continue
+        if re.fullmatch(r"(?:(?:on|in)\s+)?%s(?:\s+(?:pe|par))?" % _SITES_RX, rest[: m.start()].strip(), re.I):
+            continue
         candidates.append((m.start(), m.start()))
         break
     return min(candidates) if candidates else None
@@ -326,6 +328,18 @@ def _h_search(m):
     return [{"type": "search", "query": q}] if q and q.lower() not in _SEARCH_NOISE else None
 
 
+_SITES_RX = r"(?:you\s*tube|youtube|google|wikipedia|wiki|github|amazon|reddit|stack\s*overflow|bing|duck\s*duck\s*go)"
+
+
+def _h_site_search(m):
+    """'search youtube for cats', 'on youtube search cats', 'youtube search cats'."""
+    q = _clean_arg(m.group("q"))
+    url = resolve_site(m.group("site"), fallback=False)
+    if not q or q.lower() in _SEARCH_NOISE or not url:
+        return None
+    return [{"type": "open_url", "url": url}, {"type": "search", "query": q}]
+
+
 def _h_search_on(m):
     """'search cats on youtube' -> open YouTube, then search there. Unknown 'on X' stays part of the query."""
     q, site = _clean_arg(m.group("q")), _clean_arg(m.group("site"))
@@ -395,6 +409,10 @@ _PATTERNS = [
     (r"^(?:click|tap|select|choose)(?:\s+on)?\s+(?P<l>.+)$", _h_click),
     (r"^(?:scroll|move|go|page)(?:\s+the\s+page)?(?:\s+all\s+the\s+way)?(?:\s+to)?(?:\s+the)?"
      r"\s+(?P<d>up|down|left|right|top|bottom|end)(?:\s+of\s+(?:the\s+)?(?:page|screen))?(?P<rest>.*)$", _h_scroll),
+    (r"^(?:search|look\s+up|find)\s+(?:on\s+|in\s+)?(?P<site>%s)\s+(?:for\s+|about\s+)?(?P<q>.+)$" % _SITES_RX,
+     _h_site_search),
+    (r"^(?:(?:on|in)\s+)?(?P<site>%s)(?:\s+(?:pe|par))?\s+(?:search|look\s+up|find)(?:\s+for)?\s+(?P<q>.+)$" % _SITES_RX,
+     _h_site_search),
     (r"^(?:search|look\s+up|lookup|find)(?:\s+for)?\s+(?P<q>.+?)\s+(?P<prep>on|in)\s+(?P<site>[\w.-]+(?:\s+[\w.-]+)?)$",
      _h_search_on),
     (r"^(?:search(?:\s+(?:the\s+)?(?:web|google|online|internet))?(?:\s+(?:for|about|up))?|look\s+up|lookup|google)"

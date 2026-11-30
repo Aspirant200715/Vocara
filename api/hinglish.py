@@ -41,6 +41,8 @@ _RULES = [
     (rf"^(?:numbers?|नंबर)\s+(?:chhupao|hatao|छुपाओ|हटाओ)$", lambda m: "hide numbers"),
     (rf"^(?P<x>.+?)\s+(?:kholo|khol\s+do|kholiye|open\s+karo|खोलो|खोल\s+दो|खोलिए|ओपन\s+करो)$", lambda m: f"open {m['x']}"),
     (rf"^(?:kholo|खोलो)\s+(?P<x>.+)$", lambda m: f"open {m['x']}"),
+    (rf"^(?P<site>\S+(?:\s+tube)?)\s+(?:pe|par|पे|पर)\s+(?P<x>.+?)\s+(?:search\s+karo|search\s+kar\s+do|khojo|सर्च\s+करो|खोजो)$",
+     lambda m: f"search {m['x']} on {m['site']}"),
     (rf"^(?P<x>.+?)\s+(?:search\s+karo|search\s+kar\s+do|khojo|dhundo|dhoondo|सर्च\s+करो|खोजो|ढूंढो|ढूँढो)$",
      lambda m: f"search for {m['x']}"),
     (rf"^(?P<x>.+?)\s+(?:pe|par|पे|पर)\s+(?:jao|chalo|जाओ|चलो)$", lambda m: f"go to {m['x']}"),

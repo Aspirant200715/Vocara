@@ -123,6 +123,13 @@ CASES = [
     ("open youtube and type lofi music", [{"type": "open_url", "url": "https://www.youtube.com"}, search("lofi music")]),
     ("search lofi music on youtube", [{"type": "open_url", "url": "https://www.youtube.com"}, search("lofi music")]),
     ("search for restaurants in delhi", [search("restaurants in delhi")]),
+    ("search youtube for cats", [{"type": "open_url", "url": "https://www.youtube.com"}, search("cats")]),
+    ("search on youtube for cats", [{"type": "open_url", "url": "https://www.youtube.com"}, search("cats")]),
+    ("on youtube search for cats", [{"type": "open_url", "url": "https://www.youtube.com"}, search("cats")]),
+    ("youtube search cats", [{"type": "open_url", "url": "https://www.youtube.com"}, search("cats")]),
+    ("search google for cats", [{"type": "open_url", "url": "https://www.google.com"}, search("cats")]),
+    ("Search for lofi music in YouTube.", [{"type": "open_url", "url": "https://www.youtube.com"}, search("lofi music")]),
+    ("search for youtube tutorials", [search("youtube tutorials")]),
     ("open claude and type hello", [app("claude"), typ("hello")]),  # apps keep real typing
     # --- regressions from edge-case probing ---
     ("open wikipedia and", [WIKI]),  # dangling connector
