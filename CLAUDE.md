@@ -1,0 +1,66 @@
+# Vocara
+
+No-touch interface for computers. Speak to open apps, dictate, click, scroll and
+talk to AI agents with no keyboard or trackpad. Theme: Everyday access for all.
+
+## Submission rules
+
+- A fresh clone with **no `.env`** must run with `docker compose up` and serve the
+  real main screen at `http://localhost:3000`.
+- Never commit secrets. `.env` is git-ignored; only `.env.example` (placeholders) is tracked.
+- A missing LLM key must never break anything. The rules parser is the default and the fallback.
+- 300+ lines of original code written during the hackathon, with a commit history that shows it.
+- Own placeholder content only. Do not copy Wikipedia text.
+- Every control must also work by mouse and keyboard.
+- Commit small and often; one phase spans several commits.
+
+## Architecture
+
+One interpreter turns text into a list of actions. Two executors run them:
+the in-browser Playground and the local desktop agent.
+
+```
+voice input (mic or typed box) -> transcript
+  -> Interpreter (rules parser default, optional LLM tier)
+  -> actions -> Playground (mock apps in the browser)
+             -> Desktop agent (hands/agent.py, over WebSocket, runs locally)
+```
+
+- `web/`   React (Vite) frontend, built in Docker stage 1.
+- `api/`   FastAPI backend, serves the built frontend and `/interpret`, `/ws/hands`.
+- `hands/` Desktop agent (pyautogui). Runs on the host, **not** in Docker.
+
+## Action schema
+
+| Action | Arguments | Example phrase | Runs in |
+|---|---|---|---|
+| `open_url` | `url` | "open Wikipedia" | Both |
+| `open_app` | `name` | "open Claude" | Desktop |
+| `search` | `query` | "search for Elon Musk" | Both |
+| `goto_section` | `heading` | "go to SpaceX" | Both |
+| `click` | `label` | "click send" | Playground |
+| `show_numbers`, `click_number` | `n` | "show numbers", "click 4" | Playground |
+| `type` | `text` | "type hello" | Both |
+| `press` | `keys` | "send it", "new chat" | Both |
+| `scroll` | `direction`, `amount` | "scroll down" | Both |
+| `back`, `stop` | none | "go back", "stop" | Both |
+
+Interpreter response (same shape from the rules parser and the LLM tier):
+
+```json
+{"transcript": "open wikipedia and search elon musk", "mode": "rules",
+ "actions": [{"type": "open_url", "url": "https://en.wikipedia.org"},
+             {"type": "search", "query": "elon musk"}], "unmatched": []}
+```
+
+## Voice states
+
+idle -> listening -> interpreting -> acting -> speaking, then back to listening
+(hands-free) or idle (push-to-talk). Any mic error goes to a help state where the
+typed box keeps working. Recognition is paused while the app speaks.
+
+## Conventions
+
+- Backend: Python 3.12, FastAPI, env vars read with safe defaults.
+- Frontend: React + Vite, plain CSS.
+- Safety for the desktop agent: allow-listed action types only, no shell execution.
