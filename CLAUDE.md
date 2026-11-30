@@ -111,3 +111,12 @@ pytest api hands
   schema; invalid output, timeouts and the rate limit fall back to the rules with a `note`. Results are cached.
 - `api/hinglish.py` rewrites Roman Hinglish and Devanagari clauses into English command forms before parsing.
   Dictated text after `type`/`likho` is never rewritten. Avoid `\b` after Devanagari; use `(?=\s|$)`.
+
+## Accessibility and privacy rules
+
+- Landmarks: header (`HStack as="header"`), `main` (Playground), `aside` (voice panel). Keep them.
+- `body` sets `background: var(--color-background-body)` in index.html; without it contrast checks see white.
+- Small `supporting`/`label` text must not use the secondary color (fails 4.5:1). Announce results with
+  Astryx `useAnnounce`, not ad-hoc aria-live attributes.
+- Every panel needs loading, empty and error states. Respect `prefersReducedMotion()` for any motion.
+- The server never logs transcripts unless VOCARA_LOG_TRANSCRIPTS=1. No audio ever reaches the server.

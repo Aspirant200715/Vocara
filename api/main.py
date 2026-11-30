@@ -12,6 +12,7 @@ from .schemas import InterpretRequest, InterpretResponse
 
 STATIC_DIR = Path(os.getenv("STATIC_DIR", Path(__file__).resolve().parent.parent / "static"))
 INTERPRETER, LLM_INFO = from_env()
+LOG_TRANSCRIPTS = os.getenv("VOCARA_LOG_TRANSCRIPTS") == "1"
 
 app = FastAPI(title="Vocara")
 
@@ -25,8 +26,10 @@ def health():
 def interpret(req: InterpretRequest):
     # Rules parser is the default and the fallback; the LLM tier only runs when a key is set.
     result = INTERPRETER.interpret(req.transcript, req.lang)
-    print(f"[interpret] {req.transcript!r} -> {len(result['actions'])} actions, "
-          f"{len(result['unmatched'])} unmatched (confidence={req.confidence}, lang={req.lang})", flush=True)
+    # Transcripts stay out of the logs unless VOCARA_LOG_TRANSCRIPTS=1 (debugging only).
+    said = repr(req.transcript) if LOG_TRANSCRIPTS else f"{len(req.transcript)} chars"
+    print(f"[interpret] {said} -> {len(result['actions'])} actions, {len(result['unmatched'])} unmatched, "
+          f"mode={result['mode']}, lang={req.lang}", flush=True)
     return InterpretResponse(**result)
 
 
