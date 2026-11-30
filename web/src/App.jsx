@@ -17,6 +17,7 @@ import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/Segme
 import { useSpeech } from "./hooks/useSpeech.js";
 import { useSpeak } from "./hooks/useSpeak.js";
 import { prefersReducedMotion } from "./motion.js";
+import { buildReply, buildSpokenReply } from "./describe.js";
 import ActionLog from "./components/ActionLog.jsx";
 
 const PHASES = {
@@ -39,6 +40,7 @@ export default function App() {
   const typedRef = useRef(null);
   const micRef = useRef(null);
 
+  const speechRef = useRef(null);
   const { speak, speaking, muted, setMuted } = useSpeak({ lang });
 
   const runCommand = useCallback(
@@ -46,6 +48,7 @@ export default function App() {
       setBusy("interpreting");
       let ok = true;
       let reply;
+      let spoken;
       try {
         const res = await fetch("/interpret", {
           method: "POST",
@@ -55,18 +58,23 @@ export default function App() {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         setBusy("acting");
-        reply = `Heard: ${data.transcript}`;
+        ok = data.actions.length > 0;
+        reply = buildReply(data);
+        spoken = buildSpokenReply(data);
+        // "stop listening" is handled here: it pauses hands-free mode.
+        if (data.actions.some((a) => a.type === "stop_listening")) speechRef.current?.stop();
       } catch (err) {
         console.log("[interpret] failed", err);
         ok = false;
         reply = "I could not reach the server.";
+        spoken = reply;
       }
       setEntries((list) => [
         { id: nextId.current++, text, ok, reply, time: new Date().toLocaleTimeString() },
         ...list,
       ]);
       setBusy(null);
-      speak(reply);
+      speak(spoken);
     },
     [lang, speak],
   );
@@ -77,6 +85,8 @@ export default function App() {
     paused: speaking,
     onFinal: ({ text, confidence }) => runCommand(text, confidence),
   });
+
+  speechRef.current = speech;
 
   useEffect(() => {
     fetch("/api/health")

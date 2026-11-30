@@ -37,13 +37,19 @@ voice input (mic or typed box) -> transcript
 | `open_url` | `url` | "open Wikipedia" | Both |
 | `open_app` | `name` | "open Claude" | Desktop |
 | `search` | `query` | "search for Elon Musk" | Both |
-| `goto_section` | `heading` | "go to SpaceX" | Both |
+| `goto_section` | `heading`, `anchor` (optional) | "go to SpaceX" | Both |
 | `click` | `label` | "click send" | Playground |
-| `show_numbers`, `click_number` | `n` | "show numbers", "click 4" | Playground |
+| `show_numbers`, `hide_numbers`, `click_number` | `n` (click_number) | "show numbers", "click 4" | Playground |
 | `type` | `text` | "type hello" | Both |
 | `press` | `keys` | "send it", "new chat" | Both |
 | `scroll` | `direction`, `amount` | "scroll down" | Both |
 | `back`, `stop` | none | "go back", "stop" | Both |
+| `stop_listening` | none | "stop listening" | Web UI only (pauses hands-free) |
+
+Notes: `press.keys` is either a key combo (`enter`, `ctrl+c`) or a named shortcut (`send`, `new_chat`)
+that each executor resolves per app. `scroll.direction` also allows `top`/`bottom`. After `type`, the rest
+of the utterance is dictation; only a trailing "send it" / "press enter" is split off. Arguments keep the
+speaker's casing. Only http(s) URLs are ever emitted.
 
 Interpreter response (same shape from the rules parser and the LLM tier):
 
@@ -72,3 +78,10 @@ typed box keeps working. Recognition is paused while the app speaks.
 - Look up props with `npx astryx component <Name>` before using a component.
 - Run `npx astryx doctor --built web/dist` and `--built web` before delivering UI changes.
 - Motion uses GSAP and must check `prefersReducedMotion()` (`web/src/motion.js`).
+
+## Tests
+
+```
+pip install -r api/requirements-dev.txt
+pytest api
+```
