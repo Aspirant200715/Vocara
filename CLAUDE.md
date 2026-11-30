@@ -44,6 +44,8 @@ voice input (mic or typed box) -> transcript
 | `press` | `keys` | "send it", "new chat" | Both |
 | `scroll` | `direction`, `amount` | "scroll down" | Both |
 | `back`, `stop` | none | "go back", "stop" | Both |
+| `dictation` | `on` | "start dictation" | Both (UI types every utterance) |
+| `confirm` | none | "yes" | Both (releases a held risky step) |
 | `stop_listening` | none | "stop listening" | Web UI only (pauses hands-free) |
 
 Notes: `press.keys` is either a key combo (`enter`, `ctrl+c`) or a named shortcut (`send`, `new_chat`)
@@ -83,7 +85,7 @@ typed box keeps working. Recognition is paused while the app speaks.
 
 ```
 pip install -r api/requirements-dev.txt
-pytest api
+pytest api hands
 ```
 
 ## Playground (web/src/playground)
@@ -93,3 +95,11 @@ pytest api
 - `Playground.jsx` holds the executor: one step every 450 ms with a highlight ring, a history
   stack for `back`, and an epoch counter so `stop` cancels the running and queued sequences.
 - Page text is original placeholder copy. Never paste Wikipedia text.
+
+## Desktop agent (hands/)
+
+- `python hands/agent.py [--dry-run] [--code 123456]` prints a pairing code; the browser enters it.
+- `/ws/hands` (api/hands.py) relays only between sockets holding the same code, and validates actions.
+- The agent allow-lists action types, never shells out spoken text, aborts the rest of a sequence on a
+  failed step, and refuses risky combos (alt+f4, ctrl+w, ...) unless `confirmed` (set after a spoken "yes").
+- Per-app launch commands, window titles and shortcuts live in `hands/apps.yaml`; test them per machine.

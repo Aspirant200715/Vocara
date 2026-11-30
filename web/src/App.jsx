@@ -7,6 +7,9 @@ import { Heading } from "@astryxdesign/core/Heading";
 import { Text } from "@astryxdesign/core/Text";
 import { Badge } from "@astryxdesign/core/Badge";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
+import { Button } from "@astryxdesign/core/Button";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { useHands, isRisky } from "./hooks/useHands.js";
 import { useSpeech } from "./hooks/useSpeech.js";
 import { useSpeak } from "./hooks/useSpeak.js";
 import { prefersReducedMotion } from "./motion.js";
@@ -23,6 +26,15 @@ const PHASES = {
   error: { label: "Mic problem", variant: "error" },
 };
 
+const CONFIRM_PROMPT = "That can close a window. Say yes to continue, or anything else to cancel.";
+const readCode = () => {
+  try {
+    return localStorage.getItem("vocara.pairCode") || "";
+  } catch {
+    return "";
+  }
+};
+
 export default function App() {
   const [serverMode, setServerMode] = useState("checking");
   const [lang, setLang] = useState("en-IN");
@@ -36,6 +48,14 @@ export default function App() {
   const speechRef = useRef(null);
   const playground = useRef(null);
   const queue = useRef(Promise.resolve());
+  const [target, setTarget] = useState("playground"); // "playground" | "desktop"
+  const [dictation, setDictation] = useState(false);
+  const [pairCode, setPairCode] = useState(readCode);
+  const [pairDraft, setPairDraft] = useState(readCode);
+  const hands = useHands(pairCode);
+  const live = useRef({});
+  live.current = { target, dictation, hands };
+  const pendingConfirm = useRef(null);
 
   const { speak, speaking, muted, setMuted } = useSpeak({ lang });
 
@@ -62,13 +82,37 @@ export default function App() {
         return;
       }
 
+      const { target, dictation, hands } = live.current;
+      const desktop = target === "desktop";
+
+      // Dictation: everything except the control phrases is typed as said.
+      if (dictation && !(data.actions.length && data.actions.every((a) => ["dictation", "stop", "stop_listening"].includes(a.type)))) {
+        data = { ...data, actions: [{ type: "type", text: desktop ? `${text} ` : text }], unmatched: [] };
+      }
+
+      // A held risky step runs only after a spoken "yes"; anything else drops it.
+      const held = pendingConfirm.current;
+      pendingConfirm.current = null;
+      if (held && data.actions.length === 1 && data.actions[0].type === "confirm") data = { ...data, actions: held };
+
+      if (desktop && data.actions.some(isRisky)) {
+        pendingConfirm.current = data.actions.map((a) => (isRisky(a) ? { ...a, confirmed: true } : a));
+        setBusy(null);
+        addEntry(text, false, CONFIRM_PROMPT);
+        speak(CONFIRM_PROMPT);
+        return;
+      }
+
+      data.actions.filter((a) => a.type === "dictation").forEach((a) => setDictation(a.on));
+
       // "stop" must cut in ahead of the queue; "stop listening" pauses hands-free mode.
-      if (data.actions.some((a) => a.type === "stop")) playground.current.cancel();
+      if (data.actions.some((a) => a.type === "stop")) (desktop ? hands.stop : playground.current.cancel)();
       if (data.actions.some((a) => a.type === "stop_listening")) speechRef.current?.stop();
 
       setBusy("acting");
-      const startEpoch = playground.current.epoch();
-      const job = queue.current.then(() => playground.current.run(data.actions, startEpoch));
+      const executor = desktop ? hands : playground.current;
+      const startEpoch = executor.epoch();
+      const job = queue.current.then(() => executor.run(data.actions, startEpoch));
       queue.current = job.catch(() => {});
       const results = await job;
       setBusy(null);
@@ -91,6 +135,26 @@ export default function App() {
     onFinal: ({ text, confidence }) => runCommand(text, confidence),
   });
   speechRef.current = speech;
+
+  // Losing the agent while in Desktop mode falls back to the Playground, visibly and audibly.
+  useEffect(() => {
+    if (target === "desktop" && !hands.status.connected) {
+      setTarget("playground");
+      const msg = "The desktop agent disconnected. Back to the Playground.";
+      addEntry("Desktop agent", false, msg);
+      speak(msg);
+    }
+  }, [hands.status.connected]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const pair = () => {
+    const code = pairDraft.replace(/\D/g, "");
+    setPairCode(code);
+    try {
+      localStorage.setItem("vocara.pairCode", code);
+    } catch {
+      /* private mode: pairing still works for this tab */
+    }
+  };
 
   useEffect(() => {
     fetch("/api/health")
@@ -140,12 +204,24 @@ export default function App() {
             <Heading level={1} type="display-3">Vocara</Heading>
             <Badge label={modeBadge.label} variant={modeBadge.variant} />
             <Badge label={PHASES[phase].label} variant={PHASES[phase].variant} />
+            {dictation && <Badge label="Dictation on" variant="warning" />}
           </HStack>
-          <HStack gap={2} align="center">
-            <Text color="secondary" type="supporting">Desktop mode unlocks when hands/agent.py connects.</Text>
-            <SegmentedControl label="Target" value="playground" onChange={() => {}}>
+          <HStack gap={2} align="center" wrap="wrap">
+            {hands.status.connected ? (
+              <Badge label={`Agent on ${hands.status.os}${hands.status.dry_run ? " (dry run)" : ""}`} variant="success" />
+            ) : (
+              <>
+                <Text color="secondary" type="supporting">
+                  {pairCode ? hands.status.reason : "Run python hands/agent.py and enter its code."}
+                </Text>
+                <TextInput label="Pairing code" isLabelHidden size="sm" width={130} placeholder="Pairing code"
+                  value={pairDraft} onChange={setPairDraft} onEnter={pair} />
+                <Button size="sm" label="Pair" clickAction={pair} isDisabled={!pairDraft.trim()} />
+              </>
+            )}
+            <SegmentedControl label="Target" value={target} onChange={setTarget}>
               <SegmentedControlItem value="playground" label="Playground" />
-              <SegmentedControlItem value="desktop" label="Desktop" isDisabled />
+              <SegmentedControlItem value="desktop" label="Desktop" isDisabled={!hands.status.connected} />
             </SegmentedControl>
           </HStack>
         </HStack>

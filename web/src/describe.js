@@ -36,6 +36,10 @@ export function describeAction(a) {
       return "stop";
     case "stop_listening":
       return "stop listening";
+    case "dictation":
+      return a.on ? "start dictation" : "stop dictation";
+    case "confirm":
+      return "confirm";
     default:
       return a.type;
   }

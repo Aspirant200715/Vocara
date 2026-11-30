@@ -212,6 +212,10 @@ export default function Playground({ controlRef }) {
         return ok("Stopped");
       case "stop_listening":
         return ok("Stopped listening");
+      case "dictation":
+        return ok(a.on ? "Dictation on" : "Dictation off");
+      case "confirm":
+        return ok("Nothing to confirm");
       default:
         return fail(`${a.type} is not supported in the Playground.`);
     }
