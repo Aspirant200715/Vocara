@@ -64,3 +64,11 @@ typed box keeps working. Recognition is paused while the app speaks.
 - Backend: Python 3.12, FastAPI, env vars read with safe defaults.
 - Frontend: React + Vite, plain CSS.
 - Safety for the desktop agent: allow-listed action types only, no shell execution.
+
+## UI rules (Astryx)
+
+- UI is built with Astryx (`@astryxdesign/core`, neutral theme), React 19. Read `web/AGENTS.md`.
+- No raw `<div>`/`<span>`, no hex or px values, no custom CSS files. Use components, props, then tokens.
+- Look up props with `npx astryx component <Name>` before using a component.
+- Run `npx astryx doctor --built web/dist` and `--built web` before delivering UI changes.
+- Motion uses GSAP and must check `prefersReducedMotion()` (`web/src/motion.js`).
