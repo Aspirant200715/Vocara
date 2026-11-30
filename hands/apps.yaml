@@ -1,0 +1,73 @@
+# Desktop apps Vocara can open, keyed by the names the interpreter emits (api/config.py).
+# Test every launch command and shortcut on your own machine; app versions differ.
+#
+#   launch:        command per OS. Windows runs it through `start`, macOS through `open -a`.
+#   url:           open this page instead of launching an app (web versions).
+#   window_title:  text expected in the active window title after launch (checked on Windows).
+#                  If it does not match, Vocara stops instead of typing into the wrong window.
+#   focus_delay:   seconds to wait after launching (default 1.5, or --focus-delay).
+#   shortcuts:     key combos for the named presses new_chat, send and focus.
+apps:
+  claude:
+    launch: {windows: "claude:", mac: "Claude", linux: "xdg-open https://claude.ai/new"}
+    window_title: Claude
+    focus_delay: 2.5
+    shortcuts: {new_chat: "ctrl+n", send: "enter"}   # macOS: cmd+n
+
+  chatgpt:
+    launch: {windows: "chatgpt:", mac: "ChatGPT", linux: "xdg-open https://chatgpt.com"}
+    window_title: ChatGPT
+    focus_delay: 2.5
+    shortcuts: {new_chat: "ctrl+shift+o", send: "enter"}  # verify on your machine
+
+  codex:
+    launch: {windows: "codex:", mac: "Codex", linux: "xdg-open https://chatgpt.com/codex"}
+    window_title: Codex
+    focus_delay: 2.5
+    shortcuts: {new_chat: "ctrl+n", send: "enter"}   # verify on your machine
+
+  opencode:
+    # OpenCode is a terminal app: open a terminal running it.
+    launch: {windows: "wt opencode", mac: "Terminal", linux: "x-terminal-emulator -e opencode"}
+    focus_delay: 3
+    shortcuts: {send: "enter"}
+
+  vscode:
+    launch: {windows: "code", mac: "Visual Studio Code", linux: "code"}
+    window_title: Visual Studio Code
+    shortcuts: {focus: "ctrl+shift+e"}
+
+  chrome:
+    launch: {windows: "chrome", mac: "Google Chrome", linux: "google-chrome"}
+    window_title: Chrome
+    shortcuts: {new_chat: "ctrl+t"}
+
+  edge:
+    launch: {windows: "msedge", mac: "Microsoft Edge", linux: "microsoft-edge"}
+    window_title: Edge
+
+  notepad:
+    launch: {windows: "notepad", mac: "TextEdit", linux: "gedit"}
+    window_title: Notepad
+
+  terminal:
+    launch: {windows: "wt", mac: "Terminal", linux: "x-terminal-emulator"}
+
+  calculator:
+    launch: {windows: "calc", mac: "Calculator", linux: "gnome-calculator"}
+
+  explorer:
+    launch: {windows: "explorer", mac: "Finder", linux: "xdg-open ."}
+
+  spotify:
+    launch: {windows: "spotify:", mac: "Spotify", linux: "spotify"}
+    window_title: Spotify
+
+  slack:
+    launch: {windows: "slack:", mac: "Slack", linux: "slack"}
+    window_title: Slack
+
+  # Playground-only names: point them at web versions on the desktop.
+  chat:
+    url: https://claude.ai/new
+    shortcuts: {send: "enter"}
