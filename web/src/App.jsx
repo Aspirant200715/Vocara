@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import gsap from "gsap";
-import { Layout } from "@astryxdesign/core/Layout";
+import { Layout, LayoutPanel } from "@astryxdesign/core/Layout";
 import { VStack } from "@astryxdesign/core/VStack";
 import { HStack } from "@astryxdesign/core/HStack";
 import { Heading } from "@astryxdesign/core/Heading";
@@ -283,6 +283,7 @@ export default function App() {
         </VStack>
       }
       end={
+        <LayoutPanel width={380} label="Voice controls" role="complementary" hasDivider padding={4}>
         <VoicePanel
           speech={speech}
           micRef={micRef}
@@ -303,6 +304,7 @@ export default function App() {
           connection={!online ? "offline" : serverMode === "offline" ? "server" : null}
           busy={busy}
         />
+        </LayoutPanel>
       }
     />
   );

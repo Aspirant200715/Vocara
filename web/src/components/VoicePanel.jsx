@@ -29,7 +29,7 @@ export default function VoicePanel({
 }) {
   const listening = speech.state === "listening";
   return (
-    <VStack as="aside" aria-label="Voice controls" gap={4} width={380} height="100%" isScrollable paddingBlock={4} paddingInline={4}>
+    <VStack gap={4}>
       {connection && (
         <Banner
           status="error"
