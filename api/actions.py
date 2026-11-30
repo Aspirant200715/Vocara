@@ -63,6 +63,7 @@ class Type(_Action):
 class Press(_Action):
     type: Literal["press"]
     keys: str = Field(min_length=1, max_length=40)
+    confirmed: Optional[bool] = None  # set by the UI after the user confirms a risky combo
 
 
 class Scroll(_Action):
@@ -83,9 +84,18 @@ class StopListening(_Action):
     type: Literal["stop_listening"]
 
 
+class Dictation(_Action):
+    type: Literal["dictation"]
+    on: bool
+
+
+class Confirm(_Action):
+    type: Literal["confirm"]
+
+
 Action = Annotated[
     Union[OpenUrl, OpenApp, Search, GotoSection, Click, ShowNumbers, HideNumbers, ClickNumber,
-          Type, Press, Scroll, Back, Stop, StopListening],
+          Type, Press, Scroll, Back, Stop, StopListening, Dictation, Confirm],
     Field(discriminator="type"),
 ]
 _adapter = TypeAdapter(Action)

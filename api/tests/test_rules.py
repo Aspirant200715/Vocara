@@ -112,6 +112,11 @@ CASES = [
     ("search for salt and pepper", [search("salt and pepper")]),
     ("google best pizza near me", [search("best pizza near me")]),
     ("go to the SpaceX section", [goto("SpaceX")]),
+    # --- dictation and confirmation (Phase 4) ---
+    ("start dictation", [{"type": "dictation", "on": True}]),
+    ("stop dictation", [{"type": "dictation", "on": False}]),
+    ("yes", [{"type": "confirm"}]),
+    ("press alt f4", [press("alt+f4")]),
     # --- regressions from edge-case probing ---
     ("open wikipedia and", [WIKI]),  # dangling connector
     ("stop stop", [{"type": "stop"}]),

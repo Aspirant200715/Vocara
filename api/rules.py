@@ -349,6 +349,11 @@ def _const(*actions):
 
 
 _PATTERNS = [
+    (r"^(?:start|begin|turn\s+on)\s+(?:dictation|dictating|typing\s+mode)$|^dictation\s+(?:mode|on)$",
+     _const({"type": "dictation", "on": True})),
+    (r"^(?:stop|end|finish|turn\s+off)\s+(?:dictation|dictating|typing\s+mode)$|^dictation\s+off$",
+     _const({"type": "dictation", "on": False})),
+    (r"^(?:yes|yeah|yep|yup|confirm|confirmed|do it|go ahead|sure|okay do it)$", _const({"type": "confirm"})),
     (r"^(?:stop|pause)(?:\s+the)?\s+(?:listening|mic|microphone|hands[\s-]?free(?:\s+mode)?)$",
      _const({"type": "stop_listening"})),
     (r"^(?:stop|cancel|halt|abort|never\s?mind)(?:\s+(?:that|it|this|everything|now|stop|cancel))*$", _const({"type": "stop"})),

@@ -2,10 +2,11 @@
 import os
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, WebSocket
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from .hands import hub
 from .rules import interpret as interpret_rules
 from .schemas import InterpretRequest, InterpretResponse
 
@@ -27,6 +28,15 @@ def interpret(req: InterpretRequest):
     print(f"[interpret] {req.transcript!r} -> {len(result['actions'])} actions, "
           f"{len(result['unmatched'])} unmatched (confidence={req.confidence}, lang={req.lang})", flush=True)
     return InterpretResponse(**result)
+
+
+@app.websocket("/ws/hands")
+async def ws_hands(ws: WebSocket, role: str = "ui", token: str = ""):
+    await ws.accept()
+    if role == "agent":
+        await hub.agent_session(ws, token)
+    else:
+        await hub.ui_session(ws, token)
 
 
 if STATIC_DIR.is_dir():
