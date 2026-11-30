@@ -25,11 +25,16 @@ export const EXAMPLES = [
 
 export default function VoicePanel({
   speech, micRef, lastText, handsFree, setHandsFree, lang, setLang, muted, setMuted,
-  typed, setTyped, typedRef, onSubmitTyped, onRun, entries,
+  typed, setTyped, typedRef, onSubmitTyped, onRun, entries, showKeyBanner,
 }) {
   const listening = speech.state === "listening";
   return (
     <VStack gap={4} width={380} height="100%" isScrollable paddingBlock={4} paddingInline={4}>
+      {showKeyBanner && (
+        <Banner status="info" title="Basic mode: no AI key set"
+          description="Every command in the examples works offline. Add LLM_PROVIDER and LLM_API_KEY to .env for looser phrasing."
+          isDismissable dismissLabel="Dismiss" collapsible={false} />
+      )}
       {!speech.supported && (
         <Banner status="warning" title="Voice needs Chrome or Edge"
           description="This browser has no speech recognition. The typed box works everywhere." collapsible={false} />

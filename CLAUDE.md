@@ -103,3 +103,11 @@ pytest api hands
 - The agent allow-lists action types, never shells out spoken text, aborts the rest of a sequence on a
   failed step, and refuses risky combos (alt+f4, ctrl+w, ...) unless `confirmed` (set after a spoken "yes").
 - Per-app launch commands, window titles and shortcuts live in `hands/apps.yaml`; test them per machine.
+
+## Interpreter tiers and Hinglish
+
+- `api/interpreters.py`: `RulesInterpreter` (default) and `LLMInterpreter` (LLM_PROVIDER=gemini|groq + LLM_API_KEY).
+  Rules run first; the LLM only sees transcripts with unmatched clauses. Its JSON is validated against the
+  schema; invalid output, timeouts and the rate limit fall back to the rules with a `note`. Results are cached.
+- `api/hinglish.py` rewrites Roman Hinglish and Devanagari clauses into English command forms before parsing.
+  Dictated text after `type`/`likho` is never rewritten. Avoid `\b` after Devanagari; use `(?=\s|$)`.

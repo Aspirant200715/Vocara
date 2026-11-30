@@ -37,6 +37,7 @@ const readCode = () => {
 
 export default function App() {
   const [serverMode, setServerMode] = useState("checking");
+  const [keySet, setKeySet] = useState(true);
   const [lang, setLang] = useState("en-IN");
   const [handsFree, setHandsFree] = useState(false);
   const [busy, setBusy] = useState(null); // "interpreting" | "acting" | null
@@ -122,7 +123,8 @@ export default function App() {
       const reply = allFailed
         ? [...failures, data.unmatched.length ? `I didn't understand: ${data.unmatched.join("; ")}.` : ""].join(" ").trim()
         : [buildReply(data), ...failures].join(" ");
-      addEntry(text, data.actions.length > 0 && failures.length === 0, reply);
+      const fullReply = data.note ? `${reply} (${data.note})` : reply;
+      addEntry(text, data.actions.length > 0 && failures.length === 0, fullReply);
       speak(failures.length ? failures[0] : buildSpokenReply(data));
     },
     [lang, speak],
@@ -159,7 +161,10 @@ export default function App() {
   useEffect(() => {
     fetch("/api/health")
       .then((r) => r.json())
-      .then((d) => setServerMode(d.mode))
+      .then((d) => {
+        setServerMode(d.mode);
+        setKeySet(Boolean(d.key_set));
+      })
       .catch(() => setServerMode("offline"));
   }, []);
 
@@ -248,6 +253,7 @@ export default function App() {
           onSubmitTyped={submitTyped}
           onRun={(p) => runCommand(p, undefined)}
           entries={entries}
+          showKeyBanner={serverMode === "rules" && !keySet}
         />
       }
     />
