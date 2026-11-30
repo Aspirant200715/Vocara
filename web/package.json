@@ -19,6 +19,7 @@
   "devDependencies": {
     "@astryxdesign/cli": "^0.7.17",
     "@vitejs/plugin-react": "4.3.4",
+    "axe-core": "^4.14.1",
     "vite": "5.4.11"
   }
 }

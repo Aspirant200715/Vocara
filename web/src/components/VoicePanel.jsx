@@ -25,11 +25,21 @@ export const EXAMPLES = [
 
 export default function VoicePanel({
   speech, micRef, lastText, handsFree, setHandsFree, lang, setLang, muted, setMuted,
-  typed, setTyped, typedRef, onSubmitTyped, onRun, entries, showKeyBanner,
+  typed, setTyped, typedRef, onSubmitTyped, onRun, entries, showKeyBanner, connection, busy,
 }) {
   const listening = speech.state === "listening";
   return (
-    <VStack gap={4} width={380} height="100%" isScrollable paddingBlock={4} paddingInline={4}>
+    <VStack as="aside" aria-label="Voice controls" gap={4} width={380} height="100%" isScrollable paddingBlock={4} paddingInline={4}>
+      {connection && (
+        <Banner
+          status="error"
+          title={connection === "offline" ? "You are offline" : "Can't reach the Vocara server"}
+          description={connection === "offline"
+            ? "Voice recognition needs Chrome's online speech service. Commands work again when you reconnect."
+            : "Check that docker compose up is still running. Vocara retries every 15 seconds."}
+          collapsible={false}
+        />
+      )}
       {showKeyBanner && (
         <Banner status="info" title="Basic mode: no AI key set"
           description="Every command in the examples works offline. Add LLM_PROVIDER and LLM_API_KEY to .env for looser phrasing."
@@ -63,10 +73,13 @@ export default function VoicePanel({
             disabledMessage="Voice needs Chrome or Edge"
             clickAction={() => (listening ? speech.stop() : speech.start())}
           />
-          <VStack gap={1} hAlign="center" aria-live="polite">
-            <Text type="label" color="secondary">Transcript</Text>
+          <VStack gap={1} hAlign="center">
+            <Text type="label">Transcript</Text>
             <Text type="large" justify="center">{speech.interim || lastText || "Nothing heard yet."}</Text>
           </VStack>
+          <Text type="supporting" justify="center">
+            Chrome's speech service processes your audio. Vocara stores no audio and keeps transcripts on this device.
+          </Text>
         </VStack>
       </Card>
 
@@ -98,13 +111,13 @@ export default function VoicePanel({
           <Heading level={2}>Try saying</Heading>
           <HStack gap={2} wrap="wrap">
             {EXAMPLES.map((p) => (
-              <Button key={p} size="sm" variant="secondary" label={p} clickAction={() => onRun(p)} />
+              <Button key={p} variant="secondary" label={p} clickAction={() => onRun(p)} />
             ))}
           </HStack>
         </VStack>
       </Card>
 
-      <ActionLog entries={entries} />
+      <ActionLog entries={entries} busy={busy} />
     </VStack>
   );
 }

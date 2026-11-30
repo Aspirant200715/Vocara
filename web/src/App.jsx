@@ -10,6 +10,7 @@ import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/Segme
 import { Button } from "@astryxdesign/core/Button";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { useHands, isRisky } from "./hooks/useHands.js";
+import { useAnnounce } from "@astryxdesign/core/hooks";
 import { useSpeech } from "./hooks/useSpeech.js";
 import { useSpeak } from "./hooks/useSpeak.js";
 import { prefersReducedMotion } from "./motion.js";
@@ -26,6 +27,8 @@ const PHASES = {
   error: { label: "Mic problem", variant: "error" },
 };
 
+const MAX_CHARS = 2000;
+const chunk = (text, size) => text.match(new RegExp(`[\\s\\S]{1,${size}}`, "g")) || [];
 const CONFIRM_PROMPT = "That can close a window. Say yes to continue, or anything else to cancel.";
 const readCode = () => {
   try {
@@ -38,6 +41,8 @@ const readCode = () => {
 export default function App() {
   const [serverMode, setServerMode] = useState("checking");
   const [keySet, setKeySet] = useState(true);
+  const [online, setOnline] = useState(() => navigator.onLine);
+  const { announce } = useAnnounce();
   const [lang, setLang] = useState("en-IN");
   const [handsFree, setHandsFree] = useState(false);
   const [busy, setBusy] = useState(null); // "interpreting" | "acting" | null
@@ -60,34 +65,53 @@ export default function App() {
 
   const { speak, speaking, muted, setMuted } = useSpeak({ lang });
 
-  const addEntry = (text, ok, reply) =>
-    setEntries((list) => [{ id: nextId.current++, text, ok, reply, time: new Date().toLocaleTimeString() }, ...list]);
+  const addEntry = (text, ok, reply) => {
+    announce(`${text}: ${reply}`, ok ? "polite" : "assertive");
+    setEntries((list) => [{ id: nextId.current++, text, ok, reply, time: new Date().toLocaleTimeString() }, ...list].slice(0, 100));
+  };
 
   const runCommand = useCallback(
     async (text, confidence) => {
       setBusy("interpreting");
       let data;
+      if (text.length > MAX_CHARS) {
+        if (!live.current.dictation) {
+          setBusy(null);
+          const msg = `That was too long. I can take up to ${MAX_CHARS} characters at a time.`;
+          addEntry(text.slice(0, 80) + "...", false, msg);
+          speak(msg);
+          return;
+        }
+        // Very long dictation is typed in pieces instead of being interpreted.
+        text = text.trim();
+      }
       try {
+        if (text.length > MAX_CHARS) throw Object.assign(new Error("long dictation"), { dictation: true });
         const res = await fetch("/interpret", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ transcript: text, confidence, lang }),
         });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { status: res.status });
         data = await res.json();
       } catch (err) {
-        console.log("[interpret] failed", err);
-        setBusy(null);
-        addEntry(text, false, "I could not reach the server.");
-        speak("I could not reach the server.");
-        return;
+        if (err.dictation) {
+          data = { transcript: text, mode: "rules", actions: chunk(text, 1500).map((t) => ({ type: "type", text: t })), unmatched: [], chunked: true };
+        } else {
+          console.log("[interpret] failed", err);
+          setBusy(null);
+          const msg = err.status ? "The Vocara server had a problem with that. Please try again." : "I could not reach the Vocara server.";
+          addEntry(text, false, msg);
+          speak(msg);
+          return;
+        }
       }
 
       const { target, dictation, hands } = live.current;
       const desktop = target === "desktop";
 
       // Dictation: everything except the control phrases is typed as said.
-      if (dictation && !(data.actions.length && data.actions.every((a) => ["dictation", "stop", "stop_listening"].includes(a.type)))) {
+      if (dictation && !data.chunked && !(data.actions.length && data.actions.every((a) => ["dictation", "stop", "stop_listening"].includes(a.type)))) {
         data = { ...data, actions: [{ type: "type", text: desktop ? `${text} ` : text }], unmatched: [] };
       }
 
@@ -159,14 +183,36 @@ export default function App() {
   };
 
   useEffect(() => {
-    fetch("/api/health")
-      .then((r) => r.json())
-      .then((d) => {
-        setServerMode(d.mode);
-        setKeySet(Boolean(d.key_set));
-      })
-      .catch(() => setServerMode("offline"));
+    const check = () =>
+      fetch("/api/health")
+        .then((r) => r.json())
+        .then((d) => {
+          setServerMode(d.mode);
+          setKeySet(Boolean(d.key_set));
+        })
+        .catch(() => setServerMode("offline"));
+    const goOnline = () => {
+      setOnline(true);
+      check();
+    };
+    const goOffline = () => setOnline(false);
+    check();
+    const timer = setInterval(check, 15000);
+    window.addEventListener("online", goOnline);
+    window.addEventListener("offline", goOffline);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("online", goOnline);
+      window.removeEventListener("offline", goOffline);
+    };
   }, []);
+
+  // Switching target mid-sequence stops whatever the old target was running.
+  const switchTarget = (next) => {
+    if (next === target) return;
+    (target === "desktop" ? hands.stop : playground.current.cancel)();
+    setTarget(next);
+  };
 
   // A denied or missing mic leaves the typed box as the way forward.
   useEffect(() => {
@@ -204,7 +250,7 @@ export default function App() {
   return (
     <Layout
       header={
-        <HStack justify="between" align="center" paddingBlock={3} paddingInline={4} wrap="wrap" gap={3}>
+        <HStack as="header" justify="between" align="center" paddingBlock={3} paddingInline={4} wrap="wrap" gap={3}>
           <HStack gap={2} align="center">
             <Heading level={1} type="display-3">Vocara</Heading>
             <Badge label={modeBadge.label} variant={modeBadge.variant} />
@@ -216,15 +262,15 @@ export default function App() {
               <Badge label={`Agent on ${hands.status.os}${hands.status.dry_run ? " (dry run)" : ""}`} variant="success" />
             ) : (
               <>
-                <Text color="secondary" type="supporting">
+                <Text type="supporting">
                   {pairCode ? hands.status.reason : "Run python hands/agent.py and enter its code."}
                 </Text>
-                <TextInput label="Pairing code" isLabelHidden size="sm" width={130} placeholder="Pairing code"
+                <TextInput label="Pairing code" isLabelHidden width={140} placeholder="Pairing code"
                   value={pairDraft} onChange={setPairDraft} onEnter={pair} />
-                <Button size="sm" label="Pair" clickAction={pair} isDisabled={!pairDraft.trim()} />
+                <Button label="Pair" clickAction={pair} isDisabled={!pairDraft.trim()} />
               </>
             )}
-            <SegmentedControl label="Target" value={target} onChange={setTarget}>
+            <SegmentedControl label="Target" value={target} onChange={switchTarget}>
               <SegmentedControlItem value="playground" label="Playground" />
               <SegmentedControlItem value="desktop" label="Desktop" isDisabled={!hands.status.connected} />
             </SegmentedControl>
@@ -232,7 +278,7 @@ export default function App() {
         </HStack>
       }
       content={
-        <VStack padding={4} height="100%">
+        <VStack as="main" padding={4} height="100%">
           <Playground controlRef={playground} />
         </VStack>
       }
@@ -254,6 +300,8 @@ export default function App() {
           onRun={(p) => runCommand(p, undefined)}
           entries={entries}
           showKeyBanner={serverMode === "rules" && !keySet}
+          connection={!online ? "offline" : serverMode === "offline" ? "server" : null}
+          busy={busy}
         />
       }
     />
