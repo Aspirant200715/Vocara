@@ -55,10 +55,10 @@ export default function DesktopPanel({ status, handsFree, onHandsFree, onRun }) 
         <VStack gap={2}>
           <Heading level={3}>Staying safe</Heading>
           <List listStyle="disc" density="compact">
-            <Item label="Say “stop” to cancel whatever is running." />
-            <Item label="Move the mouse into a screen corner to abort the agent instantly." />
-            <Item label="Keys that close windows wait until you say “yes”." />
-            <Item label="If the right window is not in front, Vocara stops instead of typing." />
+            <Item as="li" label="Say “stop” to cancel whatever is running." />
+            <Item as="li" label="Move the mouse into a screen corner to abort the agent instantly." />
+            <Item as="li" label="Keys that close windows wait until you say “yes”." />
+            <Item as="li" label="If the right window is not in front, Vocara stops instead of typing." />
           </List>
         </VStack>
       </VStack>

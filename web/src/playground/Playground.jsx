@@ -11,7 +11,7 @@ import { Banner } from "@astryxdesign/core/Banner";
 import { Heading } from "@astryxdesign/core/Heading";
 import { Icon } from "@astryxdesign/core/Icon";
 import { Divider } from "@astryxdesign/core/Divider";
-import { ChatBubbleLeftRightIcon, CommandLineIcon, GlobeAltIcon, LightBulbIcon } from "@heroicons/react/24/outline";
+import { ChatBubbleLeftRightIcon, CommandLineIcon, GlobeAltIcon } from "@heroicons/react/24/outline";
 import { prefersReducedMotion } from "../motion.js";
 import { AppScopeProvider, RegistryProvider, bestMatch, createRegistry, orderedButtons, useVoiceTarget } from "./registry.jsx";
 import ChatApp from "./ChatApp.jsx";
@@ -26,14 +26,6 @@ const APP_META = {
   page: { icon: GlobeAltIcon, color: "green", about: "A wiki-style web page to search and read." },
   agent: { icon: CommandLineIcon, color: "purple", about: "A coding agent, like Codex or OpenCode." },
 };
-const GUIDE_KEY = "vocara.guideDone";
-const readGuideDone = () => {
-  try {
-    return localStorage.getItem(GUIDE_KEY) === "1";
-  } catch {
-    return false;
-  }
-};
 
 export const AppIcon = ({ app, size = "md" }) => (
   <Card variant={APP_META[app].color} padding={size === "lg" ? 2 : 1.5}>
@@ -45,6 +37,27 @@ const APP_MAP = {
   chat: "chat", claude: "chat", chatgpt: "chat",
   page: "page", chrome: "page", edge: "page", firefox: "page",
   agent: "agent", codex: "agent", opencode: "agent", vscode: "agent", terminal: "agent",
+};
+
+// "search X" on a real site goes straight to that site's results page.
+const SITE_SEARCH = [
+  ["youtube.com", "https://www.youtube.com/results?search_query="],
+  ["github.com", "https://github.com/search?q="],
+  ["amazon.", "https://www.amazon.com/s?k="],
+  ["reddit.com", "https://www.reddit.com/search/?q="],
+  ["stackoverflow.com", "https://stackoverflow.com/search?q="],
+  ["bing.com", "https://www.bing.com/search?q="],
+  ["duckduckgo.com", "https://duckduckgo.com/?q="],
+];
+const GOOGLE = "https://www.google.com/search?q=";
+const siteSearchUrl = (siteUrl, q) =>
+  (SITE_SEARCH.find(([host]) => siteUrl?.includes(host))?.[1] ?? GOOGLE) + encodeURIComponent(q);
+const hostOf = (url) => {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return url;
+  }
 };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -92,40 +105,11 @@ class AppErrorBoundary extends Component {
 function DockButton({ app, active, onOpen }) {
   const ref = useVoiceTarget(APPS[app].toLowerCase(), { aliases: [`${APPS[app]} app`, `open ${APPS[app]}`] });
   return (
-    <Button ref={ref} label={APPS[app]} size="lg" icon={<Icon icon={APP_META[app].icon} />}
-      variant={active ? "secondary" : "ghost"} width="100%" clickAction={() => onOpen(app)} />
+    <Button ref={ref} label={APPS[app]} icon={<Icon icon={APP_META[app].icon} />}
+      variant={active ? "secondary" : "ghost"} clickAction={() => onOpen(app)} />
   );
 }
 
-function Guide({ onRun, onClose }) {
-  return (
-    <Card variant="muted">
-      <VStack gap={3}>
-        <HStack gap={2} align="center">
-          <Icon icon={LightBulbIcon} color="warning" />
-          <Heading level={2}>Welcome! This is your practice desktop</Heading>
-        </HStack>
-        <Text>Everything here can be done by voice, and nothing here touches your real computer.</Text>
-        <VStack gap={1.5}>
-          {[
-            "Tap “Tap to speak” on the right, or pick Hands-free to keep listening.",
-            "Say a command, for example “open page and search Elon Musk”.",
-            "Watch each step tick off under Now running. Say “go back” or “stop” any time.",
-          ].map((step, i) => (
-            <HStack key={i} gap={2} align="start">
-              <Badge label={String(i + 1)} variant="info" />
-              <Text>{step}</Text>
-            </HStack>
-          ))}
-        </VStack>
-        <HStack gap={2}>
-          <Button variant="primary" label="Show me" clickAction={() => onRun("open page and search Elon Musk")} />
-          <Button variant="secondary" label="Got it" clickAction={onClose} />
-        </HStack>
-      </VStack>
-    </Card>
-  );
-}
 
 function NumbersOverlay({ registry, active }) {
   const [items, setItems] = useState([]);
@@ -150,23 +134,15 @@ function NumbersOverlay({ registry, active }) {
 }
 
 /** The mock desktop. Exposes { run(actions, epoch), cancel(), epoch() } through controlRef. */
-export default function Playground({ controlRef, onRun, onActiveChange }) {
+export default function Playground({ controlRef, onActiveChange }) {
   const [registry] = useState(createRegistry);
   const [active, setActive] = useState("chat");
   const [article, setArticle] = useState(null);
   const [query, setQuery] = useState("");
   const [numbers, setNumbers] = useState(false);
-  const [guideDone, setGuideDone] = useState(readGuideDone);
   useEffect(() => onActiveChange?.(active), [active]); // eslint-disable-line react-hooks/exhaustive-deps
-  const closeGuide = () => {
-    setGuideDone(true);
-    try {
-      localStorage.setItem(GUIDE_KEY, "1");
-    } catch {
-      /* private mode */
-    }
-  };
   const history = useRef([]);
+  const pendingSite = useRef(null); // "open YouTube and search X": open the results page, not the home page
   const epoch = useRef(0);
   const state = useRef({});
   state.current = { active, article };
@@ -194,7 +170,21 @@ export default function Playground({ controlRef, onRun, onActiveChange }) {
     setActive(app);
   };
 
-  async function execOne(a) {
+  // Voice results are not a click, so the browser may block the tab; say how to allow it.
+  const openTab = (url) => {
+    const w = window.open(url, "_blank");
+    if (!w) {
+      return fail("Your browser blocked the new tab. Click the blocked pop-up icon at the end of the address bar, allow pop-ups for this site, and try again.");
+    }
+    try {
+      w.opener = null;
+    } catch {
+      /* cross-origin already */
+    }
+    return ok(`Opened ${hostOf(url)} in a new tab`);
+  };
+
+  async function execOne(a, next) {
     const { active, article } = state.current;
     switch (a.type) {
       case "open_app": {
@@ -204,10 +194,21 @@ export default function Playground({ controlRef, onRun, onActiveChange }) {
         return ok(`Opened ${APPS[app]}`);
       }
       case "open_url":
-        if (!/wikipedia\.org/.test(a.url)) return fail("The Playground only has the wiki-style Page. Desktop mode opens other sites.");
-        openApp("page");
-        return ok("Opened Page");
+        if (/wikipedia\.org/.test(a.url)) {
+          openApp("page"); // the practice wiki stands in for Wikipedia
+          return ok("Opened Page");
+        }
+        if (next?.type === "search") {
+          pendingSite.current = a.url;
+          return ok(`Going to ${hostOf(a.url)}`);
+        }
+        return openTab(a.url);
       case "search":
+        if (pendingSite.current || active !== "page") {
+          const site = pendingSite.current;
+          pendingSite.current = null;
+          return openTab(siteSearchUrl(site, a.query)); // real web search, in a new tab
+        }
         snapshot();
         setActive("page");
         setArticle(titleCase(a.query));
@@ -307,6 +308,7 @@ export default function Playground({ controlRef, onRun, onActiveChange }) {
 
   async function run(actions, startEpoch, onStep) {
     const results = [];
+    pendingSite.current = null;
     for (const [i, a] of actions.entries()) {
       if (epoch.current !== startEpoch) {
         results.push(fail("Stopped"));
@@ -316,7 +318,7 @@ export default function Playground({ controlRef, onRun, onActiveChange }) {
       onStep?.(i, null); // running
       let result;
       try {
-        result = await execOne(a);
+        result = await execOne(a, actions[i + 1]);
       } catch (err) {
         console.log("[executor] failed", a, err);
         result = fail("Something went wrong running that step.");
@@ -333,16 +335,14 @@ export default function Playground({ controlRef, onRun, onActiveChange }) {
 
   return (
     <RegistryProvider registry={registry}>
-      <HStack gap={4} align="stretch" height="100%">
-        <VStack gap={2} width={150}>
-          <Text type="label">Apps</Text>
+      <VStack gap={3} height="100%">
+        <HStack gap={1} align="center">
           {Object.keys(APPS).map((app) => (
             <DockButton key={app} app={app} active={active === app} onOpen={openApp} />
           ))}
-        </VStack>
+        </HStack>
         <StackItem size="fill" isScrollable>
           <VStack gap={4}>
-          {!guideDone && <Guide onRun={(p) => onRun?.(p)} onClose={closeGuide} />}
           <Card elevation="med" padding={0}>
             <HStack gap={3} align="center" paddingInline={4} paddingBlock={3}>
               <AppIcon app={active} />
@@ -370,7 +370,7 @@ export default function Playground({ controlRef, onRun, onActiveChange }) {
           </Card>
           </VStack>
         </StackItem>
-      </HStack>
+      </VStack>
       {numbers && <NumbersOverlay registry={registry} active={active} />}
     </RegistryProvider>
   );

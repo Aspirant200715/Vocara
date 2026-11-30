@@ -6,7 +6,7 @@ Built for people with motor disabilities and RSI, and for anyone who would rathe
 
 Theme: **Everyday access for all.**
 
-![Vocara: the Playground with a wiki-style page, the voice panel and example commands](docs/screenshot.png)
+![Vocara: a voice-assistant conversation on the left, the practice workspace on the right](docs/screenshot.png)
 
 ## Quick start
 
@@ -21,6 +21,8 @@ Open **http://localhost:3000** in **Chrome or Edge**, tap **Tap to speak** and s
 - **No keys and no `.env` needed.** The offline rules interpreter handles every command below.
 - Voice needs Chrome or Edge (the Web Speech API). In other browsers the typed command box does everything.
 - Allow microphone access when the browser asks. If you said no, click the lock icon in the address bar.
+- Searches like *"search lofi music on YouTube"* open a new tab. Browsers block tabs opened by voice until you
+  allow pop-ups for `localhost:3000` (click the blocked pop-up icon at the end of the address bar).
 
 ## How it works
 
@@ -36,8 +38,9 @@ Open **http://localhost:3000** in **Chrome or Edge**, tap **Tap to speak** and s
    (`open_url`, `open_app`, `search`, `goto_section`, `click`, `type`, `press`, `scroll`, `back`, `stop` ...).
    It works without punctuation, so *"open claude new chat type hello send it"* becomes four steps.
    Anything it can't understand is reported back as "I didn't understand ...".
-3. **Act.** The **Playground** runs actions on mock apps in the page with a highlight on each target.
-   **Desktop mode** sends them to the local agent, which drives your real apps.
+3. **Act.** The **Workspace** (practice apps on the right) runs actions with a highlight on each target,
+   and the conversation shows every step ticking off. Real websites and web searches open in a **new tab**.
+   **Desktop mode** sends the actions to the local agent, which drives your real apps.
 4. **Confirm.** A short spoken reply. The mic pauses while Vocara speaks so it never hears itself.
 
 Mic modes: **Tap to talk** (one sentence per tap) or **Hands-free** (keeps listening; say *"stop listening"* to pause).
@@ -48,7 +51,7 @@ Mic modes: **Tap to talk** (one sentence per tap) or **Hands-free** (keeps liste
 |---|---|
 | open Wikipedia · open Claude · go to OpenCode | open a site or app |
 | search for Elon Musk · look up apple fold phone | search (opens a new browser tab on the desktop) |
-| search lofi music on YouTube · go to Google and search for cats | open a site, then search it |
+| search lofi music on YouTube · search YouTube for cats · go to Google and search for cats | search on a site |
 | go to SpaceX · go to the personal life section | jump to a heading |
 | click send · press the submit button | click a visible button |
 | show numbers · click 3 · hide numbers | click by number |
@@ -103,8 +106,8 @@ Only a browser holding that code can drive the agent.
   of the sequence, and window-closing keys (alt+f4, ctrl+w, …) wait for a spoken *"yes"*.
 - Hindi and other non-English text is typed through the clipboard, which is restored afterwards.
 - Websites and searches always open in a **new tab**, so the Vocara tab is never navigated away.
-  Within one command (*"open YouTube and search lofi"*) the agent reuses the tab it just opened and waits
-  for it to load (`--page-delay`, default 2 s).
+  *"Search lofi on YouTube"* opens YouTube's results page directly, and *"go to SpaceX"* on Wikipedia
+  opens the article at the right section (looked up through Wikipedia's API).
 - **Use Hands-free mode on the desktop.** Tapping the mic brings the Vocara tab to the front; if you do,
   the agent brings the last app you opened back to the front before typing into it.
 - If the agent disconnects, Vocara says so and switches back to the Playground.

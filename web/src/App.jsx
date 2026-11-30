@@ -1,45 +1,57 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import gsap from "gsap";
 import { Layout, LayoutPanel } from "@astryxdesign/core/Layout";
 import { VStack } from "@astryxdesign/core/VStack";
 import { HStack } from "@astryxdesign/core/HStack";
+import { StackItem } from "@astryxdesign/core/Stack";
 import { Heading } from "@astryxdesign/core/Heading";
 import { Text } from "@astryxdesign/core/Text";
 import { Badge } from "@astryxdesign/core/Badge";
-import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
+import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
-import { TextInput } from "@astryxdesign/core/TextInput";
-import { useHands, isRisky } from "./hooks/useHands.js";
-import { useAnnounce } from "@astryxdesign/core/hooks";
-import { useSpeech } from "./hooks/useSpeech.js";
-import { useSpeak } from "./hooks/useSpeak.js";
-import { prefersReducedMotion } from "./motion.js";
-import { buildReply, buildSpokenReply, describeAction } from "./describe.js";
-import DesktopPanel from "./components/DesktopPanel.jsx";
-import { StackItem } from "@astryxdesign/core/Stack";
 import { Card } from "@astryxdesign/core/Card";
 import { Icon } from "@astryxdesign/core/Icon";
-import { MicrophoneIcon } from "@heroicons/react/24/outline";
-import VoicePanel from "./components/VoicePanel.jsx";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
+import { useAnnounce } from "@astryxdesign/core/hooks";
+import {
+  ChatBubbleLeftRightIcon, CommandLineIcon, ComputerDesktopIcon, GlobeAltIcon, MagnifyingGlassIcon, MicrophoneIcon,
+  PlayCircleIcon,
+} from "@heroicons/react/24/outline";
+import { useHands, isRisky } from "./hooks/useHands.js";
+import { useSpeech } from "./hooks/useSpeech.js";
+import { useSpeak } from "./hooks/useSpeak.js";
+import { buildReply, buildSpokenReply, describeAction } from "./describe.js";
+import Conversation from "./components/Conversation.jsx";
+import DesktopPanel from "./components/DesktopPanel.jsx";
 import Playground from "./playground/Playground.jsx";
 
 const PHASES = {
-  idle: { label: "Idle", variant: "neutral" },
+  idle: { label: "Ready", variant: "neutral" },
   listening: { label: "Listening", variant: "info" },
-  interpreting: { label: "Interpreting", variant: "purple" },
-  acting: { label: "Acting", variant: "orange" },
+  interpreting: { label: "Understanding", variant: "purple" },
+  acting: { label: "Working", variant: "orange" },
   speaking: { label: "Speaking", variant: "success" },
   error: { label: "Mic problem", variant: "error" },
 };
 
 const MAX_CHARS = 2000;
 const chunk = (text, size) => text.match(new RegExp(`[\\s\\S]{1,${size}}`, "g")) || [];
-const SUGGESTIONS = {
-  chat: ["type hello, send it", "new chat", "open page and search Elon Musk", "show numbers"],
-  page: ["search for Elon Musk", "go to SpaceX", "scroll down", "go back", "show numbers"],
-  agent: ["type build a todo app, send it", "clear output", "open chat", "show numbers"],
-};
 const CONFIRM_PROMPT = "That can close a window. Say yes to continue, or anything else to cancel.";
+const SUGGESTIONS = {
+  playground: [
+    { icon: GlobeAltIcon, color: "green", title: "Research a topic", phrase: "open page and search Elon Musk" },
+    { icon: ChatBubbleLeftRightIcon, color: "blue", title: "Send a message", phrase: "open chat, new chat, type hello, send it" },
+    { icon: CommandLineIcon, color: "purple", title: "Brief a coding agent", phrase: "open agent, type build a todo app, send it" },
+    { icon: PlayCircleIcon, color: "red", title: "Search the web", phrase: "search lofi music on YouTube" },
+  ],
+  desktop: [
+    { icon: ChatBubbleLeftRightIcon, color: "blue", title: "Message Claude", phrase: "open Claude, new chat, type hello, send it" },
+    { icon: GlobeAltIcon, color: "green", title: "Jump into an article", phrase: "open Wikipedia, search Elon Musk and go to SpaceX" },
+    { icon: PlayCircleIcon, color: "red", title: "Find a video", phrase: "search lofi music on YouTube" },
+    { icon: MagnifyingGlassIcon, color: "orange", title: "Search Google", phrase: "go to Google and search for cats" },
+  ],
+};
+
 const readCode = () => {
   try {
     return localStorage.getItem("vocara.pairCode") || "";
@@ -47,6 +59,7 @@ const readCode = () => {
     return "";
   }
 };
+const now = () => new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
 export default function App() {
   const [serverMode, setServerMode] = useState("checking");
@@ -57,47 +70,47 @@ export default function App() {
   const [handsFree, setHandsFree] = useState(false);
   const [busy, setBusy] = useState(null); // "interpreting" | "acting" | null
   const [typed, setTyped] = useState("");
-  const [entries, setEntries] = useState([]);
-  const nextId = useRef(1);
-  const typedRef = useRef(null);
-  const micRef = useRef(null);
-  const speechRef = useRef(null);
-  const playground = useRef(null);
-  const queue = useRef(Promise.resolve());
+  const [messages, setMessages] = useState([]);
   const [target, setTarget] = useState("playground"); // "playground" | "desktop"
   const [dictation, setDictation] = useState(false);
   const [pairCode, setPairCode] = useState(readCode);
   const [pairDraft, setPairDraft] = useState(readCode);
+  const nextId = useRef(1);
+  const micRef = useRef(null);
+  const speechRef = useRef(null);
+  const playground = useRef(null);
+  const queue = useRef(Promise.resolve());
+  const pendingConfirm = useRef(null);
   const hands = useHands(pairCode);
   const live = useRef({});
   live.current = { target, dictation, hands };
-  const pendingConfirm = useRef(null);
-  const [activeApp, setActiveApp] = useState("chat");
-  const [current, setCurrent] = useState(null); // the command shown under "Now running"
 
   const { speak, speaking, muted, setMuted } = useSpeak({ lang });
 
-  const addEntry = (text, ok, reply) => {
-    announce(`${text}: ${reply}`, ok ? "polite" : "assertive");
-    setEntries((list) => [{ id: nextId.current++, text, ok, reply, time: new Date().toLocaleTimeString() }, ...list].slice(0, 100));
+  // ------------------------------------------------------------------ conversation
+  const push = (...items) => setMessages((list) => [...list, ...items].slice(-200));
+  const update = (id, fn) => setMessages((list) => list.map((m) => (m.id === id ? fn(m) : m)));
+  /** A finished exchange with no steps, e.g. an error. */
+  const reply = (text, answer, ok) => {
+    announce(answer, ok ? "polite" : "assertive");
+    push(
+      ...(text ? [{ id: nextId.current++, role: "user", text, time: now() }] : []),
+      { id: nextId.current++, role: "assistant", text: answer, time: now() },
+    );
+    speak(answer);
   };
 
   const runCommand = useCallback(
     async (text, confidence) => {
       setBusy("interpreting");
       let data;
-      if (text.length > MAX_CHARS) {
-        if (!live.current.dictation) {
-          setBusy(null);
-          const msg = `That was too long. I can take up to ${MAX_CHARS} characters at a time.`;
-          addEntry(text.slice(0, 80) + "...", false, msg);
-          speak(msg);
-          return;
-        }
-        // Very long dictation is typed in pieces instead of being interpreted.
-        text = text.trim();
+      if (text.length > MAX_CHARS && !live.current.dictation) {
+        setBusy(null);
+        reply(text.slice(0, 80) + "…", `That was too long. I can take up to ${MAX_CHARS} characters at a time.`, false);
+        return;
       }
       try {
+        // Very long dictation is typed in pieces instead of being interpreted.
         if (text.length > MAX_CHARS) throw Object.assign(new Error("long dictation"), { dictation: true });
         const res = await fetch("/interpret", {
           method: "POST",
@@ -112,9 +125,7 @@ export default function App() {
         } else {
           console.log("[interpret] failed", err);
           setBusy(null);
-          const msg = err.status ? "The Vocara server had a problem with that. Please try again." : "I could not reach the Vocara server.";
-          addEntry(text, false, msg);
-          speak(msg);
+          reply(text, err.status ? "The Vocara server had a problem with that. Please try again." : "I could not reach the Vocara server.", false);
           return;
         }
       }
@@ -135,8 +146,7 @@ export default function App() {
       if (desktop && data.actions.some(isRisky)) {
         pendingConfirm.current = data.actions.map((a) => (isRisky(a) ? { ...a, confirmed: true } : a));
         setBusy(null);
-        addEntry(text, false, CONFIRM_PROMPT);
-        speak(CONFIRM_PROMPT);
+        reply(text, CONFIRM_PROMPT, false);
         return;
       }
 
@@ -146,43 +156,56 @@ export default function App() {
       if (data.actions.some((a) => a.type === "stop")) (desktop ? hands.stop : playground.current.cancel)();
       if (data.actions.some((a) => a.type === "stop_listening")) speechRef.current?.stop();
 
-      setBusy("acting");
-      const runId = Symbol("run");
-      setCurrent({
-        id: runId, text, mode: data.mode, target, done: false,
-        steps: [
-          ...data.actions.map((a) => ({ label: describeAction(a), state: "waiting", message: "" })),
-          ...data.unmatched.map((u) => ({ label: `“${u}”`, state: "unmatched", message: "Not understood" })),
-        ],
-      });
-      const onStep = (i, result) =>
-        setCurrent((c) => {
-          if (!c || c.id !== runId || i >= data.actions.length) return c;
-          const steps = [...c.steps];
+      // The exchange appears at once; its steps tick off as they run.
+      const answerId = nextId.current + 1;
+      push(
+        { id: nextId.current++, role: "user", text, time: now() },
+        {
+          id: nextId.current++, role: "assistant", time: now(), mode: data.mode, target,
+          text: data.actions.length ? "On it." : "I didn't catch that.",
+          steps: [
+            ...data.actions.map((a) => ({ label: describeAction(a), state: "waiting", message: "" })),
+            ...data.unmatched.map((u) => ({ label: `“${u}”`, state: "unmatched", message: "I didn't understand this part." })),
+          ],
+        },
+      );
+      const onStep = (i, result) => {
+        if (i >= data.actions.length) return;
+        update(answerId, (m) => {
+          const steps = [...m.steps];
           steps[i] = result
             ? { ...steps[i], state: result.ok ? "ok" : "fail", message: result.ok ? "" : result.message }
             : { ...steps[i], state: "running" };
-          return { ...c, steps };
+          return { ...m, steps };
         });
+      };
+
+      setBusy("acting");
       const executor = desktop ? hands : playground.current;
       const startEpoch = executor.epoch();
       const job = queue.current.then(() => executor.run(data.actions, startEpoch, onStep));
       queue.current = job.catch(() => {});
       const results = await job;
       results.forEach((r, i) => onStep(i, r));
-      setCurrent((c) => (c && c.id === runId ? { ...c, done: true } : c));
       setBusy(null);
 
       const failures = results.filter((r) => !r.ok).map((r) => r.message);
       const allFailed = failures.length > 0 && failures.length === data.actions.length;
-      const reply = allFailed
+      let answer = allFailed
         ? [...failures, data.unmatched.length ? `I didn't understand: ${data.unmatched.join("; ")}.` : ""].join(" ").trim()
-        : [buildReply(data), ...failures].join(" ");
-      const fullReply = data.note ? `${reply} (${data.note})` : reply;
-      addEntry(text, data.actions.length > 0 && failures.length === 0, fullReply);
+        : !data.actions.length
+          ? buildReply(data)
+          : failures.length
+            ? `Done, with a problem: ${failures[0]}`
+            : data.unmatched.length
+              ? `Done. I skipped what I didn't understand.`
+              : "Done.";
+      if (data.note) answer = `${answer} (${data.note})`;
+      update(answerId, (m) => ({ ...m, text: answer }));
+      announce(`${text}: ${answer}`, failures.length || !data.actions.length ? "assertive" : "polite");
       speak(failures.length ? failures[0] : buildSpokenReply(data));
     },
-    [lang, speak],
+    [lang, speak], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   const speech = useSpeech({
@@ -193,13 +216,11 @@ export default function App() {
   });
   speechRef.current = speech;
 
-  // Losing the agent while in Desktop mode falls back to the Playground, visibly and audibly.
+  // Losing the agent while in Desktop mode falls back to the Workspace, visibly and audibly.
   useEffect(() => {
     if (target === "desktop" && !hands.status.connected) {
       setTarget("playground");
-      const msg = "The desktop agent disconnected. Back to the Playground.";
-      addEntry("Desktop agent", false, msg);
-      speak(msg);
+      reply("", "The desktop agent disconnected, so I switched back to the practice workspace.", false);
     }
   }, [hands.status.connected]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -244,52 +265,55 @@ export default function App() {
     (target === "desktop" ? hands.stop : playground.current.cancel)();
     setTarget(next);
   };
-
-  // A denied or missing mic leaves the typed box as the way forward.
-  useEffect(() => {
-    if (speech.error?.code === "denied" || speech.error?.code === "no-mic") typedRef.current?.focus?.();
-  }, [speech.error]);
+  const stopAll = () => (target === "desktop" ? hands.stop : playground.current.cancel)();
 
   const phase =
     busy ?? (speaking ? "speaking" : speech.error && speech.state !== "listening" ? "error" : speech.state);
 
-  // Gentle pulse on the mic while listening.
-  useEffect(() => {
-    const el = micRef.current;
-    if (!el || prefersReducedMotion()) return;
-    const tween =
-      phase === "listening"
-        ? gsap.to(el, { scale: 1.03, duration: 0.8, repeat: -1, yoyo: true, ease: "sine.inOut" })
-        : gsap.to(el, { scale: 1, duration: 0.2 });
-    return () => tween.kill();
-  }, [phase]);
-
-  const submitTyped = () => {
-    const text = typed.trim();
+  const submitTyped = (value) => {
+    const text = (value ?? typed).trim();
     if (!text) return;
     setTyped("");
     runCommand(text, undefined);
   };
 
+  const connection = !online ? "offline" : serverMode === "offline" ? "server" : null;
+  const banners = (
+    <VStack gap={2} paddingInline={4} paddingBlockStart={3}>
+      {connection && (
+        <Banner status="error" collapsible={false}
+          title={connection === "offline" ? "You are offline" : "Can't reach the Vocara server"}
+          description={connection === "offline"
+            ? "Voice recognition needs Chrome's online speech service. Commands work again when you reconnect."
+            : "Check that docker compose up is still running. Vocara retries every 15 seconds."} />
+      )}
+      {!speech.supported && (
+        <Banner status="warning" collapsible={false} title="Voice needs Chrome or Edge"
+          description="This browser has no speech recognition. Typing commands works everywhere." />
+      )}
+      {speech.error && (
+        <Banner status={speech.error.code === "network" ? "warning" : "error"} collapsible={false} title={speech.error.message}
+          description={speech.error.code === "denied"
+            ? "Click the lock icon in the address bar, set Microphone to Allow, then reload. You can keep typing meanwhile."
+            : "You can keep typing commands."} />
+      )}
+    </VStack>
+  );
+
   const modeBadge =
-    serverMode === "ai"
-      ? { label: "AI mode", variant: "purple" }
-      : serverMode === "rules"
-        ? { label: "Basic mode", variant: "neutral" }
+    serverMode === "ai" ? { label: "AI mode", variant: "purple" }
+      : serverMode === "rules" ? { label: "Basic mode", variant: "neutral" }
         : { label: serverMode === "offline" ? "Server offline" : "Connecting", variant: "warning" };
 
   return (
     <Layout
       header={
-        <HStack as="header" justify="between" align="center" paddingBlock={3} paddingInline={4} wrap="wrap" gap={3}>
+        <HStack as="header" justify="between" align="center" paddingBlock={2} paddingInline={4} wrap="wrap" gap={3}>
           <HStack gap={3} align="center">
-            <Card variant="blue" padding={1.5}>
+            <Card variant="purple" padding={1.5}>
               <Icon icon={MicrophoneIcon} />
             </Card>
-            <VStack gap={0}>
-              <Heading level={1} type="display-3">Vocara</Heading>
-              <Text type="supporting">Talk to your computer</Text>
-            </VStack>
+            <Heading level={1} type="display-3">Vocara</Heading>
             <Badge label={modeBadge.label} variant={modeBadge.variant} />
             <Badge label={PHASES[phase].label} variant={PHASES[phase].variant} />
             {dictation && <Badge label="Dictation on" variant="warning" />}
@@ -299,59 +323,63 @@ export default function App() {
               <Badge label={`Agent on ${hands.status.os}${hands.status.dry_run ? " (dry run)" : ""}`} variant="success" />
             ) : (
               <>
-                <Text type="supporting">
-                  {pairCode ? hands.status.reason : "Run python hands/agent.py and enter its code."}
-                </Text>
-                <TextInput label="Pairing code" isLabelHidden width={140} placeholder="Pairing code"
+                <Text type="supporting">{pairCode ? hands.status.reason : "Pair hands/agent.py to control your desktop"}</Text>
+                <TextInput label="Pairing code" isLabelHidden width={130} placeholder="Pairing code"
                   value={pairDraft} onChange={setPairDraft} onEnter={pair} />
                 <Button label="Pair" clickAction={pair} isDisabled={!pairDraft.trim()} />
               </>
             )}
             <SegmentedControl label="Target" value={target} onChange={switchTarget}>
-              <SegmentedControlItem value="playground" label="Playground" />
+              <SegmentedControlItem value="playground" label="Workspace" />
               <SegmentedControlItem value="desktop" label="Desktop" isDisabled={!hands.status.connected} />
             </SegmentedControl>
           </HStack>
         </HStack>
       }
       content={
-        <VStack as="main" padding={4} height="100%">
-          <StackItem hidden={target !== "desktop"}>
-            {target === "desktop" && (
-              <DesktopPanel status={hands.status} handsFree={handsFree} onHandsFree={() => setHandsFree(true)}
-                onRun={(p) => runCommand(p, undefined)} />
-            )}
-          </StackItem>
-          <StackItem size="fill" hidden={target === "desktop"}>
-            <Playground controlRef={playground} onRun={(p) => runCommand(p, undefined)} onActiveChange={setActiveApp} />
-          </StackItem>
+        <VStack as="main" height="100%">
+          <Conversation
+            messages={messages}
+            phase={phase}
+            speech={speech}
+            micRef={micRef}
+            typed={typed}
+            setTyped={setTyped}
+            onSubmit={submitTyped}
+            onStop={stopAll}
+            busy={busy}
+            suggestions={SUGGESTIONS[target]}
+            onRun={(p) => runCommand(p, undefined)}
+            handsFree={handsFree}
+            setHandsFree={setHandsFree}
+            lang={lang}
+            setLang={setLang}
+            muted={muted}
+            setMuted={setMuted}
+            banners={banners}
+            note={serverMode === "rules" && !keySet
+              ? "Basic mode: everything works offline with no AI key. Add LLM_PROVIDER and LLM_API_KEY to .env for looser phrasing."
+              : null}
+          />
         </VStack>
       }
       end={
-        <LayoutPanel width={380} label="Voice controls" role="complementary" hasDivider padding={4}>
-        <VoicePanel
-          speech={speech}
-          micRef={micRef}
-          lastText={entries[0]?.text}
-          handsFree={handsFree}
-          setHandsFree={setHandsFree}
-          lang={lang}
-          setLang={setLang}
-          muted={muted}
-          setMuted={setMuted}
-          typed={typed}
-          setTyped={setTyped}
-          typedRef={typedRef}
-          onSubmitTyped={submitTyped}
-          onRun={(p) => runCommand(p, undefined)}
-          entries={entries}
-          showKeyBanner={serverMode === "rules" && !keySet}
-          phase={phase}
-          current={current}
-          suggestions={target === "desktop" ? [] : SUGGESTIONS[activeApp] || SUGGESTIONS.chat}
-          connection={!online ? "offline" : serverMode === "offline" ? "server" : null}
-          busy={busy}
-        />
+        <LayoutPanel width={560} label="Workspace" role="complementary" hasDivider padding={4}>
+          <VStack gap={3} height="100%">
+            <HStack gap={2} align="center">
+              <Icon icon={target === "desktop" ? ComputerDesktopIcon : GlobeAltIcon} />
+              <Heading level={2}>{target === "desktop" ? "Your desktop" : "Practice workspace"}</Heading>
+            </HStack>
+            <StackItem hidden={target !== "desktop"}>
+              {target === "desktop" && (
+                <DesktopPanel status={hands.status} handsFree={handsFree} onHandsFree={() => setHandsFree(true)}
+                  onRun={(p) => runCommand(p, undefined)} />
+              )}
+            </StackItem>
+            <StackItem size="fill" hidden={target === "desktop"}>
+              <Playground controlRef={playground} />
+            </StackItem>
+          </VStack>
         </LayoutPanel>
       }
     />

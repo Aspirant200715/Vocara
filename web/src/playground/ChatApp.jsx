@@ -47,7 +47,7 @@ export default function ChatApp() {
       ) : (
         <List hasDividers density="compact">
           {messages.map((m, i) => (
-            <Item key={i} label={m.text} description={m.from} />
+            <Item key={i} as="li" label={m.text} description={m.from} />
           ))}
         </List>
       )}
