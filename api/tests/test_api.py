@@ -32,3 +32,17 @@ def test_whitespace_only_is_a_clean_no_op():
 
 def test_health():
     assert client.get("/api/health").json() == {"status": "ok", "mode": "rules", "provider": "none", "key_set": False}
+
+
+def test_best_alternative_is_chosen():
+    body = client.post("/interpret", json={"transcript": "flibber wikipedia", "alternatives": ["open wikipedia", "oven wiki"]}).json()
+    assert body["transcript"] == "open wikipedia" and body["actions"][0]["type"] == "open_url"
+
+
+def test_first_guess_kept_when_it_is_understood():
+    body = client.post("/interpret", json={"transcript": "open claude", "alternatives": ["open cloud nine"]}).json()
+    assert body["transcript"] == "open claude"
+
+
+def test_too_many_alternatives_rejected():
+    assert client.post("/interpret", json={"transcript": "x", "alternatives": ["a"] * 6}).status_code == 422

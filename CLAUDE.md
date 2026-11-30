@@ -125,3 +125,12 @@ pytest api hands
   to the site's results (`SITE_SEARCH`), and Wikipedia sections resolve their anchor through the Wikipedia
   API (`wiki_lookup`). `begin_run()` refocuses the last opened app before typing into it.
   In the interpreter, `open_url(searchable site)` + `type` folds into `search`.
+
+## Voice in and out
+
+- `useSpeech` listens continuously and submits after a 1.2 s pause (1.8 s if Chrome never finalizes), so a
+  sentence with a breath in it arrives whole. It sends up to 3 recognizer guesses; `/interpret` picks the one
+  the rules understand best (`pick_transcript` in api/main.py).
+- `useSpeak` never queues speech in the same tick as `cancel()` (Chrome drops it), keeps a reference to the
+  utterance, and has a safety timer so `speaking` (which pauses the mic) always clears.
+- Astryx `useAnnounce()` returns the announce function itself. Never let an announcement throw before `speak()`.

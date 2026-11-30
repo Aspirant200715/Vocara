@@ -3,17 +3,21 @@ import { useCallback, useEffect, useRef, useState } from "react";
 const SpeechRecognition =
   typeof window !== "undefined" && (window.SpeechRecognition || window.webkitSpeechRecognition);
 
-const RESTART_DELAY_MS = 400;
+const RESTART_DELAY_MS = 150; // hands-free: reopen the mic quickly so the start of a sentence isn't lost
+const END_OF_SPEECH_MS = 1200; // a pause this long after final words ends the command
+const INTERIM_GRACE_MS = 1800; // if Chrome never finalizes the words, take what it heard after this pause
 const DUPLICATE_WINDOW_MS = 2000;
 const MAX_BACKOFF_MS = 15000;
+const ALTERNATIVES = 3;
 
 const log = (...args) => console.log("[speech]", ...args);
 
 /**
- * Wraps Web Speech recognition as a small state machine.
- * state: "idle" | "listening" | "error"; the app layers interpreting/acting/speaking on top.
- * error: null | { code, message } for denied, offline, no-mic and similar.
- * Final text reaches onFinal({ text, confidence }) exactly once per utterance.
+ * Web Speech recognition as a small state machine.
+ * Listens continuously and submits a command only after a deliberate pause, so a long sentence with a
+ * breath in the middle arrives whole. Each command comes with the recognizer's other guesses so the
+ * server can pick the one it understands.
+ * state: "idle" | "listening"; error: null | { code, message }.
  */
 export function useSpeech({ lang = "en-IN", handsFree = false, paused = false, onFinal }) {
   const [state, setState] = useState("idle");
@@ -22,9 +26,12 @@ export function useSpeech({ lang = "en-IN", handsFree = false, paused = false, o
 
   const recRef = useRef(null);
   const wantRef = useRef(false); // user asked for the mic to be on
-  const timerRef = useRef(null);
+  const timerRef = useRef(null); // restart timer
+  const silenceRef = useRef(null); // end-of-command timer
   const failuresRef = useRef(0);
   const lastFinalRef = useRef({ text: "", at: 0 });
+  const segments = useRef([]); // final pieces of the command being spoken
+  const pendingInterim = useRef("");
   const live = useRef({});
   live.current = { lang, handsFree, paused, onFinal };
 
@@ -32,6 +39,51 @@ export function useSpeech({ lang = "en-IN", handsFree = false, paused = false, o
     clearTimeout(timerRef.current);
     timerRef.current = null;
   };
+  const clearSilence = () => {
+    clearTimeout(silenceRef.current);
+    silenceRef.current = null;
+  };
+  const discard = () => {
+    clearSilence();
+    segments.current = [];
+    pendingInterim.current = "";
+    setInterim("");
+  };
+
+  /** Send what was said as one command. */
+  const commit = useCallback(() => {
+    clearSilence();
+    let segs = segments.current;
+    const leftover = pendingInterim.current.trim();
+    if (!segs.length && leftover) segs = [{ text: leftover, confidence: undefined, alts: [] }];
+    segments.current = [];
+    pendingInterim.current = "";
+    setInterim("");
+    if (!segs.length) return;
+
+    const text = segs.map((s) => s.text.trim()).join(" ").replace(/\s+/g, " ").trim();
+    const now = Date.now();
+    const last = lastFinalRef.current;
+    if (!text || (text === last.text && now - last.at < DUPLICATE_WINDOW_MS)) {
+      log("ignored duplicate or empty command", text);
+      return;
+    }
+    lastFinalRef.current = { text, at: now };
+    const head = segs.slice(0, -1).map((s) => s.text.trim()).join(" ");
+    const alternatives = segs[segs.length - 1].alts
+      .map((a) => `${head} ${a}`.replace(/\s+/g, " ").trim())
+      .filter((a) => a && a !== text);
+    const scores = segs.map((s) => s.confidence).filter((c) => typeof c === "number" && c > 0);
+    const confidence = scores.length ? Math.min(...scores) : undefined;
+    log("command", text, { confidence, alternatives });
+    live.current.onFinal?.({ text, confidence, alternatives });
+
+    if (!live.current.handsFree) {
+      // Tap to talk: one command per tap.
+      wantRef.current = false;
+      recRef.current?.stop();
+    }
+  }, []);
 
   const begin = useCallback(() => {
     const { lang, paused } = live.current;
@@ -39,9 +91,9 @@ export function useSpeech({ lang = "en-IN", handsFree = false, paused = false, o
 
     const rec = new SpeechRecognition();
     rec.lang = lang;
-    rec.continuous = false;
+    rec.continuous = true;
     rec.interimResults = true;
-    rec.maxAlternatives = 1;
+    rec.maxAlternatives = ALTERNATIVES;
 
     rec.onstart = () => {
       log("start", lang);
@@ -54,27 +106,20 @@ export function useSpeech({ lang = "en-IN", handsFree = false, paused = false, o
       let partial = "";
       for (let i = event.resultIndex; i < event.results.length; i++) {
         const result = event.results[i];
-        const { transcript, confidence } = result[0];
-        if (!result.isFinal) {
-          partial += transcript;
-          continue;
+        if (result.isFinal) {
+          const best = result[0];
+          const alts = [...result].slice(1).map((r) => r.transcript.trim()).filter(Boolean);
+          if (best.transcript.trim()) segments.current.push({ text: best.transcript, confidence: best.confidence, alts });
+        } else {
+          partial += result[0].transcript;
         }
-        const text = transcript.trim();
-        const now = Date.now();
-        const last = lastFinalRef.current;
-        if (!text || (text === last.text && now - last.at < DUPLICATE_WINDOW_MS)) {
-          log("ignored duplicate or empty final", text);
-          continue;
-        }
-        lastFinalRef.current = { text, at: now };
-        log("final", text, confidence);
-        setInterim("");
-        live.current.onFinal?.({ text, confidence });
       }
-      if (partial) {
-        log("interim", partial);
-        setInterim(partial);
-      }
+      pendingInterim.current = partial;
+      const shown = [...segments.current.map((s) => s.text.trim()), partial.trim()].filter(Boolean).join(" ");
+      setInterim(shown);
+      log(partial ? "interim" : "final", shown);
+      clearSilence();
+      silenceRef.current = setTimeout(commit, partial ? INTERIM_GRACE_MS : END_OF_SPEECH_MS);
     };
 
     rec.onerror = (event) => {
@@ -97,7 +142,7 @@ export function useSpeech({ lang = "en-IN", handsFree = false, paused = false, o
           break;
         case "network":
           failuresRef.current += 1;
-          setError({ code: "network", message: "Speech service unreachable. The typed box still works; retrying." });
+          setError({ code: "network", message: "Speech service unreachable. Typing still works; retrying." });
           break;
         default:
           setError({ code: event.error, message: `Speech error: ${event.error}` });
@@ -107,14 +152,10 @@ export function useSpeech({ lang = "en-IN", handsFree = false, paused = false, o
     rec.onend = () => {
       log("end");
       recRef.current = null;
+      if (segments.current.length || pendingInterim.current.trim()) commit(); // never lose words at the end
       setInterim("");
       const { handsFree, paused } = live.current;
-      if (!wantRef.current) {
-        setState("idle");
-        return;
-      }
-      if (!handsFree) {
-        // push-to-talk: one utterance, then back to idle
+      if (!wantRef.current || !handsFree) {
         wantRef.current = false;
         setState("idle");
         return;
@@ -132,7 +173,7 @@ export function useSpeech({ lang = "en-IN", handsFree = false, paused = false, o
       log("start failed", e);
       recRef.current = null;
     }
-  }, []);
+  }, [commit]);
 
   const start = useCallback(() => {
     if (!SpeechRecognition) return;
@@ -142,18 +183,20 @@ export function useSpeech({ lang = "en-IN", handsFree = false, paused = false, o
     begin();
   }, [begin]);
 
+  /** Stop listening. Anything already said is still sent. */
   const stop = useCallback(() => {
     wantRef.current = false;
     clearTimer();
-    recRef.current?.abort();
-    setInterim("");
+    commit();
+    recRef.current?.stop();
     setState("idle");
-  }, []);
+  }, [commit]);
 
-  // Echo guard: stop hearing while the app speaks, resume afterwards.
+  // Echo guard: stop hearing while the app speaks (dropping what the mic caught of it), resume afterwards.
   useEffect(() => {
     if (paused) {
       clearTimer();
+      discard();
       recRef.current?.abort();
       if (!live.current.handsFree) wantRef.current = false;
     } else if (wantRef.current) {
@@ -163,6 +206,7 @@ export function useSpeech({ lang = "en-IN", handsFree = false, paused = false, o
 
   // Language change restarts recognition (hands-free restarts itself in onend).
   useEffect(() => {
+    discard();
     recRef.current?.abort();
   }, [lang]);
 
@@ -170,6 +214,7 @@ export function useSpeech({ lang = "en-IN", handsFree = false, paused = false, o
     () => () => {
       wantRef.current = false;
       clearTimer();
+      clearSilence();
       recRef.current?.abort();
     },
     [],

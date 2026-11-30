@@ -8,6 +8,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .hands import hub
 from .interpreters import from_env
+from .rules import interpret as rules_interpret
 from .schemas import InterpretRequest, InterpretResponse
 
 STATIC_DIR = Path(os.getenv("STATIC_DIR", Path(__file__).resolve().parent.parent / "static"))
@@ -22,10 +23,23 @@ def health():
     return {"status": "ok", "mode": INTERPRETER.name, **LLM_INFO}
 
 
+def pick_transcript(first: str, alternatives: list) -> str:
+    """Of the recognizer's guesses, take the first one the rules understand fully (e.g. "open Claude"
+    over "open cloud nine"); otherwise the one with the fewest unknown parts. Ties keep the recognizer's order."""
+    candidates = [first] + [a for a in alternatives if a and a.strip() and len(a) <= 2000 and a != first]
+
+    def score(text):
+        r = rules_interpret(text)
+        return (len(r["unmatched"]), -len(r["actions"]))
+
+    return min(candidates, key=score) if len(candidates) > 1 else first
+
+
 @app.post("/interpret", response_model=InterpretResponse)
 def interpret(req: InterpretRequest):
     # Rules parser is the default and the fallback; the LLM tier only runs when a key is set.
-    result = INTERPRETER.interpret(req.transcript, req.lang)
+    transcript = pick_transcript(req.transcript, req.alternatives)
+    result = INTERPRETER.interpret(transcript, req.lang)
     # Transcripts stay out of the logs unless VOCARA_LOG_TRANSCRIPTS=1 (debugging only).
     said = repr(req.transcript) if LOG_TRANSCRIPTS else f"{len(req.transcript)} chars"
     print(f"[interpret] {said} -> {len(result['actions'])} actions, {len(result['unmatched'])} unmatched, "

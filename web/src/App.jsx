@@ -65,7 +65,16 @@ export default function App() {
   const [serverMode, setServerMode] = useState("checking");
   const [keySet, setKeySet] = useState(true);
   const [online, setOnline] = useState(() => navigator.onLine);
-  const { announce } = useAnnounce();
+  // useAnnounce returns the announce function itself; an object form is accepted too, and a missing one never
+  // blocks the spoken reply that follows it.
+  const announceApi = useAnnounce();
+  const announce = (message, politeness) => {
+    try {
+      (typeof announceApi === "function" ? announceApi : announceApi?.announce)?.(message, politeness);
+    } catch (err) {
+      console.log("[announce] failed", err);
+    }
+  };
   const [lang, setLang] = useState("en-IN");
   const [handsFree, setHandsFree] = useState(false);
   const [busy, setBusy] = useState(null); // "interpreting" | "acting" | null
@@ -101,7 +110,7 @@ export default function App() {
   };
 
   const runCommand = useCallback(
-    async (text, confidence) => {
+    async (text, confidence, alternatives = []) => {
       setBusy("interpreting");
       let data;
       if (text.length > MAX_CHARS && !live.current.dictation) {
@@ -115,10 +124,11 @@ export default function App() {
         const res = await fetch("/interpret", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ transcript: text, confidence, lang }),
+          body: JSON.stringify({ transcript: text, confidence, lang, alternatives: alternatives.slice(0, 5) }),
         });
         if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { status: res.status });
         data = await res.json();
+        text = data.transcript || text;
       } catch (err) {
         if (err.dictation) {
           data = { transcript: text, mode: "rules", actions: chunk(text, 1500).map((t) => ({ type: "type", text: t })), unmatched: [], chunked: true };
@@ -203,7 +213,7 @@ export default function App() {
       if (data.note) answer = `${answer} (${data.note})`;
       update(answerId, (m) => ({ ...m, text: answer }));
       announce(`${text}: ${answer}`, failures.length || !data.actions.length ? "assertive" : "polite");
-      speak(failures.length ? failures[0] : buildSpokenReply(data));
+      speak(buildSpokenReply(data, results));
     },
     [lang, speak], // eslint-disable-line react-hooks/exhaustive-deps
   );
@@ -212,7 +222,7 @@ export default function App() {
     lang,
     handsFree,
     paused: speaking,
-    onFinal: ({ text, confidence }) => runCommand(text, confidence),
+    onFinal: ({ text, confidence, alternatives }) => runCommand(text, confidence, alternatives),
   });
   speechRef.current = speech;
 
@@ -368,7 +378,23 @@ export default function App() {
           <VStack gap={3} height="100%">
             <HStack gap={2} align="center">
               <Icon icon={target === "desktop" ? ComputerDesktopIcon : GlobeAltIcon} />
-              <Heading level={2}>{target === "desktop" ? "Your desktop" : "Practice workspace"}</Heading>
+              <VStack gap={0}>
+                <Heading level={2}>{target === "desktop" ? "Your desktop" : "Practice workspace"}</Heading>
+                <Text type="supporting">
+                  {speech.state === "listening"
+                    ? speech.interim || "Listening… say a command"
+                    : "Speak or type a command; it runs here."}
+                </Text>
+              </VStack>
+              <StackItem size="fill" />
+              <Button
+                label={speech.state === "listening" ? "Stop listening" : "Speak a command"}
+                variant={speech.state === "listening" ? "primary" : "secondary"}
+                icon={<Icon icon={speech.state === "listening" ? "stop" : "microphone"} />}
+                isDisabled={!speech.supported}
+                disabledMessage="Voice needs Chrome or Edge"
+                clickAction={() => (speech.state === "listening" ? speech.stop() : speech.start())}
+              />
             </HStack>
             <StackItem hidden={target !== "desktop"}>
               {target === "desktop" && (
