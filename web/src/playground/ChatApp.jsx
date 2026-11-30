@@ -2,7 +2,6 @@ import { useState } from "react";
 import { VStack } from "@astryxdesign/core/VStack";
 import { HStack } from "@astryxdesign/core/HStack";
 import { StackItem } from "@astryxdesign/core/Stack";
-import { Heading } from "@astryxdesign/core/Heading";
 import { Text } from "@astryxdesign/core/Text";
 import { Button } from "@astryxdesign/core/Button";
 import { TextInput } from "@astryxdesign/core/TextInput";
@@ -40,7 +39,7 @@ export default function ChatApp() {
   return (
     <VStack gap={4}>
       <HStack justify="between" align="center">
-        <Heading level={2}>Chat</Heading>
+        <Text type="label">Conversation</Text>
         <Button ref={newRef} label="New chat" variant="secondary" clickAction={() => setMessages([])} />
       </HStack>
       {messages.length === 0 ? (

@@ -120,3 +120,6 @@ pytest api hands
   Astryx `useAnnounce`, not ad-hoc aria-live attributes.
 - Every panel needs loading, empty and error states. Respect `prefersReducedMotion()` for any motion.
 - The server never logs transcripts unless VOCARA_LOG_TRANSCRIPTS=1. No audio ever reaches the server.
+- The agent never reuses a browser tab it did not open in the current run (the Vocara tab is usually in front).
+  `begin_run()` resets that and refocuses the last app before typing. Searching uses the last opened site's
+  search URL (`SITE_SEARCH`). In the interpreter, `open_url(searchable site)` + `type` folds into `search`.

@@ -47,7 +47,8 @@ Mic modes: **Tap to talk** (one sentence per tap) or **Hands-free** (keeps liste
 | Say | What happens |
 |---|---|
 | open Wikipedia · open Claude · go to OpenCode | open a site or app |
-| search for Elon Musk · look up apple fold phone | search |
+| search for Elon Musk · look up apple fold phone | search (opens a new browser tab on the desktop) |
+| search lofi music on YouTube · go to Google and search for cats | open a site, then search it |
 | go to SpaceX · go to the personal life section | jump to a heading |
 | click send · press the submit button | click a visible button |
 | show numbers · click 3 · hide numbers | click by number |
@@ -101,6 +102,11 @@ Only a browser holding that code can drive the agent.
   action types runs, spoken text is never executed as a shell command, a failed step skips the rest
   of the sequence, and window-closing keys (alt+f4, ctrl+w, …) wait for a spoken *"yes"*.
 - Hindi and other non-English text is typed through the clipboard, which is restored afterwards.
+- Websites and searches always open in a **new tab**, so the Vocara tab is never navigated away.
+  Within one command (*"open YouTube and search lofi"*) the agent reuses the tab it just opened and waits
+  for it to load (`--page-delay`, default 2 s).
+- **Use Hands-free mode on the desktop.** Tapping the mic brings the Vocara tab to the front; if you do,
+  the agent brings the last app you opened back to the front before typing into it.
 - If the agent disconnects, Vocara says so and switches back to the Playground.
 
 ## Optional AI mode

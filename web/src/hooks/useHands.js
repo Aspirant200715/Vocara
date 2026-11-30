@@ -48,7 +48,11 @@ export function useHands(code) {
           if (!m.connected) failAll(m.reason || "The desktop agent disconnected.");
         } else if (m.type === "result") {
           const run = pending.current.get(m.id);
-          if (run && Number.isInteger(m.index)) run.results[m.index] = { ok: m.ok, message: m.message };
+          if (run && Number.isInteger(m.index)) {
+            run.results[m.index] = { ok: m.ok, message: m.message };
+            run.onStep?.(m.index, run.results[m.index]);
+            run.onStep?.(m.index + 1, null); // the next step is now running
+          }
         } else if (m.type === "done") {
           settle(m.id, "No answer from the desktop agent.");
         } else if (m.type === "error") {
@@ -73,7 +77,7 @@ export function useHands(code) {
     };
   }, [code]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const run = useCallback((actions, startEpoch) => {
+  const run = useCallback((actions, startEpoch, onStep) => {
     if (epoch.current !== startEpoch) return Promise.resolve(actions.map(() => ({ ok: false, message: "Stopped" })));
     if (!connected.current || wsRef.current?.readyState !== WebSocket.OPEN) {
       return Promise.resolve(actions.map(() => ({ ok: false, message: "The desktop agent is not connected." })));
@@ -81,7 +85,8 @@ export function useHands(code) {
     const id = newId();
     return new Promise((resolve) => {
       const timer = setTimeout(() => settle(id, "No answer from the desktop agent."), 10000 + actions.length * 5000);
-      pending.current.set(id, { resolve, timer, results: new Array(actions.length).fill(null) });
+      pending.current.set(id, { resolve, timer, onStep, results: new Array(actions.length).fill(null) });
+      onStep?.(0, null);
       wsRef.current.send(JSON.stringify({ type: "run", id, actions }));
     });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps

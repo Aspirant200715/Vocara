@@ -11,23 +11,22 @@ import { Switch } from "@astryxdesign/core/Switch";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import ActionLog from "./ActionLog.jsx";
+import NowRunning from "./NowRunning.jsx";
 
-export const EXAMPLES = [
-  "open chat, new chat, type hello, send it",
-  "open page and search Elon Musk",
-  "go to SpaceX",
-  "scroll down",
-  "go back",
-  "show numbers",
-  "click 3",
-  "open agent, type build a todo app, send it",
-];
 
 export default function VoicePanel({
   speech, micRef, lastText, handsFree, setHandsFree, lang, setLang, muted, setMuted,
-  typed, setTyped, typedRef, onSubmitTyped, onRun, entries, showKeyBanner, connection, busy,
+  typed, setTyped, typedRef, onSubmitTyped, onRun, entries, showKeyBanner, connection, busy, phase, current, suggestions,
 }) {
   const listening = speech.state === "listening";
+  const statusLine = {
+    idle: handsFree ? "Hands-free is off until you tap the mic." : "Tap the mic and say a command.",
+    listening: "Listening… speak now.",
+    interpreting: "Understanding…",
+    acting: "Working on it…",
+    speaking: "Replying…",
+    error: speech.error?.message || "The microphone has a problem.",
+  }[phase];
   return (
     <VStack gap={4}>
       {connection && (
@@ -74,14 +73,16 @@ export default function VoicePanel({
             clickAction={() => (listening ? speech.stop() : speech.start())}
           />
           <VStack gap={1} hAlign="center">
-            <Text type="label">Transcript</Text>
-            <Text type="large" justify="center">{speech.interim || lastText || "Nothing heard yet."}</Text>
+            <Text type="label">{statusLine}</Text>
+            <Text type="large" justify="center">{speech.interim || current?.text || lastText || "Nothing heard yet."}</Text>
           </VStack>
           <Text type="supporting" justify="center">
             Chrome's speech service processes your audio. Vocara stores no audio and keeps transcripts on this device.
           </Text>
         </VStack>
       </Card>
+
+      <NowRunning run={current} />
 
       <VStack gap={2}>
         <SegmentedControl label="Mic mode" layout="fill" value={handsFree ? "hands-free" : "tap"}
@@ -106,18 +107,20 @@ export default function VoicePanel({
         <Button label="Run" clickAction={onSubmitTyped} isDisabled={!typed.trim()} />
       </HStack>
 
+      {suggestions.length > 0 && (
       <Card>
         <VStack gap={2}>
           <Heading level={2}>Try saying</Heading>
           <HStack gap={2} wrap="wrap">
-            {EXAMPLES.map((p) => (
+            {suggestions.map((p) => (
               <Button key={p} variant="secondary" label={p} clickAction={() => onRun(p)} />
             ))}
           </HStack>
         </VStack>
       </Card>
+      )}
 
-      <ActionLog entries={entries} busy={busy} />
+      <ActionLog entries={entries} busy={busy === "interpreting" ? busy : null} />
     </VStack>
   );
 }

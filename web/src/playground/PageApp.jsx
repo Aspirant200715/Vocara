@@ -5,6 +5,8 @@ import { Heading } from "@astryxdesign/core/Heading";
 import { Text } from "@astryxdesign/core/Text";
 import { Button } from "@astryxdesign/core/Button";
 import { TextInput } from "@astryxdesign/core/TextInput";
+import { Icon } from "@astryxdesign/core/Icon";
+import { LockClosedIcon } from "@heroicons/react/24/outline";
 import { useState } from "react";
 import { useVoiceTarget } from "./registry.jsx";
 
@@ -41,8 +43,10 @@ export default function PageApp({ article, query, setQuery, onSearch }) {
   const inputRef = useVoiceTarget("search box", { kind: "input", aliases: ["search field"], submit, setValue: setQuery });
   const searchRef = useVoiceTarget("search", { aliases: ["go", "find"] });
 
+  const address = `vocara.wiki/${article ? `wiki/${article.replace(/\s+/g, "_")}` : ""}`;
   return (
     <VStack gap={4}>
+      <TextInput label="Address" isLabelHidden isReadOnly size="sm" value={address} startIcon={<Icon icon={LockClosedIcon} size="sm" />} />
       <HStack gap={2} align="end">
         <StackItem size="fill">
           <TextInput ref={inputRef} type="search" label="Search the encyclopedia" width="100%" value={query} onEnter={submit}

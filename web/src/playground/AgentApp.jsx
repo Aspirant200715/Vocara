@@ -2,7 +2,6 @@ import { useState } from "react";
 import { VStack } from "@astryxdesign/core/VStack";
 import { HStack } from "@astryxdesign/core/HStack";
 import { StackItem } from "@astryxdesign/core/Stack";
-import { Heading } from "@astryxdesign/core/Heading";
 import { Text } from "@astryxdesign/core/Text";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
@@ -40,7 +39,7 @@ export default function AgentApp() {
   return (
     <VStack gap={4}>
       <HStack justify="between" align="center">
-        <Heading level={2}>Coding agent</Heading>
+        <Text type="label">Session</Text>
         <Button ref={clearRef} label="Clear output" variant="secondary" clickAction={() => setOutput([])} />
       </HStack>
       <HStack gap={2} align="end">

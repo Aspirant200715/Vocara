@@ -14,7 +14,12 @@ import { useAnnounce } from "@astryxdesign/core/hooks";
 import { useSpeech } from "./hooks/useSpeech.js";
 import { useSpeak } from "./hooks/useSpeak.js";
 import { prefersReducedMotion } from "./motion.js";
-import { buildReply, buildSpokenReply } from "./describe.js";
+import { buildReply, buildSpokenReply, describeAction } from "./describe.js";
+import DesktopPanel from "./components/DesktopPanel.jsx";
+import { StackItem } from "@astryxdesign/core/Stack";
+import { Card } from "@astryxdesign/core/Card";
+import { Icon } from "@astryxdesign/core/Icon";
+import { MicrophoneIcon } from "@heroicons/react/24/outline";
 import VoicePanel from "./components/VoicePanel.jsx";
 import Playground from "./playground/Playground.jsx";
 
@@ -29,6 +34,11 @@ const PHASES = {
 
 const MAX_CHARS = 2000;
 const chunk = (text, size) => text.match(new RegExp(`[\\s\\S]{1,${size}}`, "g")) || [];
+const SUGGESTIONS = {
+  chat: ["type hello, send it", "new chat", "open page and search Elon Musk", "show numbers"],
+  page: ["search for Elon Musk", "go to SpaceX", "scroll down", "go back", "show numbers"],
+  agent: ["type build a todo app, send it", "clear output", "open chat", "show numbers"],
+};
 const CONFIRM_PROMPT = "That can close a window. Say yes to continue, or anything else to cancel.";
 const readCode = () => {
   try {
@@ -62,6 +72,8 @@ export default function App() {
   const live = useRef({});
   live.current = { target, dictation, hands };
   const pendingConfirm = useRef(null);
+  const [activeApp, setActiveApp] = useState("chat");
+  const [current, setCurrent] = useState(null); // the command shown under "Now running"
 
   const { speak, speaking, muted, setMuted } = useSpeak({ lang });
 
@@ -135,11 +147,30 @@ export default function App() {
       if (data.actions.some((a) => a.type === "stop_listening")) speechRef.current?.stop();
 
       setBusy("acting");
+      const runId = Symbol("run");
+      setCurrent({
+        id: runId, text, mode: data.mode, target, done: false,
+        steps: [
+          ...data.actions.map((a) => ({ label: describeAction(a), state: "waiting", message: "" })),
+          ...data.unmatched.map((u) => ({ label: `“${u}”`, state: "unmatched", message: "Not understood" })),
+        ],
+      });
+      const onStep = (i, result) =>
+        setCurrent((c) => {
+          if (!c || c.id !== runId || i >= data.actions.length) return c;
+          const steps = [...c.steps];
+          steps[i] = result
+            ? { ...steps[i], state: result.ok ? "ok" : "fail", message: result.ok ? "" : result.message }
+            : { ...steps[i], state: "running" };
+          return { ...c, steps };
+        });
       const executor = desktop ? hands : playground.current;
       const startEpoch = executor.epoch();
-      const job = queue.current.then(() => executor.run(data.actions, startEpoch));
+      const job = queue.current.then(() => executor.run(data.actions, startEpoch, onStep));
       queue.current = job.catch(() => {});
       const results = await job;
+      results.forEach((r, i) => onStep(i, r));
+      setCurrent((c) => (c && c.id === runId ? { ...c, done: true } : c));
       setBusy(null);
 
       const failures = results.filter((r) => !r.ok).map((r) => r.message);
@@ -251,8 +282,14 @@ export default function App() {
     <Layout
       header={
         <HStack as="header" justify="between" align="center" paddingBlock={3} paddingInline={4} wrap="wrap" gap={3}>
-          <HStack gap={2} align="center">
-            <Heading level={1} type="display-3">Vocara</Heading>
+          <HStack gap={3} align="center">
+            <Card variant="blue" padding={1.5}>
+              <Icon icon={MicrophoneIcon} />
+            </Card>
+            <VStack gap={0}>
+              <Heading level={1} type="display-3">Vocara</Heading>
+              <Text type="supporting">Talk to your computer</Text>
+            </VStack>
             <Badge label={modeBadge.label} variant={modeBadge.variant} />
             <Badge label={PHASES[phase].label} variant={PHASES[phase].variant} />
             {dictation && <Badge label="Dictation on" variant="warning" />}
@@ -279,7 +316,15 @@ export default function App() {
       }
       content={
         <VStack as="main" padding={4} height="100%">
-          <Playground controlRef={playground} />
+          <StackItem hidden={target !== "desktop"}>
+            {target === "desktop" && (
+              <DesktopPanel status={hands.status} handsFree={handsFree} onHandsFree={() => setHandsFree(true)}
+                onRun={(p) => runCommand(p, undefined)} />
+            )}
+          </StackItem>
+          <StackItem size="fill" hidden={target === "desktop"}>
+            <Playground controlRef={playground} onRun={(p) => runCommand(p, undefined)} onActiveChange={setActiveApp} />
+          </StackItem>
         </VStack>
       }
       end={
@@ -301,6 +346,9 @@ export default function App() {
           onRun={(p) => runCommand(p, undefined)}
           entries={entries}
           showKeyBanner={serverMode === "rules" && !keySet}
+          phase={phase}
+          current={current}
+          suggestions={target === "desktop" ? [] : SUGGESTIONS[activeApp] || SUGGESTIONS.chat}
           connection={!online ? "offline" : serverMode === "offline" ? "server" : null}
           busy={busy}
         />

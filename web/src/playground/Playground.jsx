@@ -8,6 +8,10 @@ import { Button } from "@astryxdesign/core/Button";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Text } from "@astryxdesign/core/Text";
 import { Banner } from "@astryxdesign/core/Banner";
+import { Heading } from "@astryxdesign/core/Heading";
+import { Icon } from "@astryxdesign/core/Icon";
+import { Divider } from "@astryxdesign/core/Divider";
+import { ChatBubbleLeftRightIcon, CommandLineIcon, GlobeAltIcon, LightBulbIcon } from "@heroicons/react/24/outline";
 import { prefersReducedMotion } from "../motion.js";
 import { AppScopeProvider, RegistryProvider, bestMatch, createRegistry, orderedButtons, useVoiceTarget } from "./registry.jsx";
 import ChatApp from "./ChatApp.jsx";
@@ -17,6 +21,25 @@ import AgentApp from "./AgentApp.jsx";
 const STEP_MS = 450;
 const SCROLL_STEP_PX = 120;
 const APPS = { chat: "Chat", page: "Page", agent: "Agent" };
+const APP_META = {
+  chat: { icon: ChatBubbleLeftRightIcon, color: "blue", about: "Practice chat. Works like Claude or ChatGPT." },
+  page: { icon: GlobeAltIcon, color: "green", about: "A wiki-style web page to search and read." },
+  agent: { icon: CommandLineIcon, color: "purple", about: "A coding agent, like Codex or OpenCode." },
+};
+const GUIDE_KEY = "vocara.guideDone";
+const readGuideDone = () => {
+  try {
+    return localStorage.getItem(GUIDE_KEY) === "1";
+  } catch {
+    return false;
+  }
+};
+
+export const AppIcon = ({ app, size = "md" }) => (
+  <Card variant={APP_META[app].color} padding={size === "lg" ? 2 : 1.5}>
+    <Icon icon={APP_META[app].icon} size={size} />
+  </Card>
+);
 // Desktop app names from the interpreter, mapped onto the mock apps.
 const APP_MAP = {
   chat: "chat", claude: "chat", chatgpt: "chat",
@@ -69,7 +92,38 @@ class AppErrorBoundary extends Component {
 function DockButton({ app, active, onOpen }) {
   const ref = useVoiceTarget(APPS[app].toLowerCase(), { aliases: [`${APPS[app]} app`, `open ${APPS[app]}`] });
   return (
-    <Button ref={ref} label={APPS[app]} variant={active ? "primary" : "ghost"} width="100%" clickAction={() => onOpen(app)} />
+    <Button ref={ref} label={APPS[app]} size="lg" icon={<Icon icon={APP_META[app].icon} />}
+      variant={active ? "secondary" : "ghost"} width="100%" clickAction={() => onOpen(app)} />
+  );
+}
+
+function Guide({ onRun, onClose }) {
+  return (
+    <Card variant="muted">
+      <VStack gap={3}>
+        <HStack gap={2} align="center">
+          <Icon icon={LightBulbIcon} color="warning" />
+          <Heading level={2}>Welcome! This is your practice desktop</Heading>
+        </HStack>
+        <Text>Everything here can be done by voice, and nothing here touches your real computer.</Text>
+        <VStack gap={1.5}>
+          {[
+            "Tap “Tap to speak” on the right, or pick Hands-free to keep listening.",
+            "Say a command, for example “open page and search Elon Musk”.",
+            "Watch each step tick off under Now running. Say “go back” or “stop” any time.",
+          ].map((step, i) => (
+            <HStack key={i} gap={2} align="start">
+              <Badge label={String(i + 1)} variant="info" />
+              <Text>{step}</Text>
+            </HStack>
+          ))}
+        </VStack>
+        <HStack gap={2}>
+          <Button variant="primary" label="Show me" clickAction={() => onRun("open page and search Elon Musk")} />
+          <Button variant="secondary" label="Got it" clickAction={onClose} />
+        </HStack>
+      </VStack>
+    </Card>
   );
 }
 
@@ -96,12 +150,22 @@ function NumbersOverlay({ registry, active }) {
 }
 
 /** The mock desktop. Exposes { run(actions, epoch), cancel(), epoch() } through controlRef. */
-export default function Playground({ controlRef }) {
+export default function Playground({ controlRef, onRun, onActiveChange }) {
   const [registry] = useState(createRegistry);
   const [active, setActive] = useState("chat");
   const [article, setArticle] = useState(null);
   const [query, setQuery] = useState("");
   const [numbers, setNumbers] = useState(false);
+  const [guideDone, setGuideDone] = useState(readGuideDone);
+  useEffect(() => onActiveChange?.(active), [active]); // eslint-disable-line react-hooks/exhaustive-deps
+  const closeGuide = () => {
+    setGuideDone(true);
+    try {
+      localStorage.setItem(GUIDE_KEY, "1");
+    } catch {
+      /* private mode */
+    }
+  };
   const history = useRef([]);
   const epoch = useRef(0);
   const state = useRef({});
@@ -241,13 +305,15 @@ export default function Playground({ controlRef }) {
     }
   }
 
-  async function run(actions, startEpoch) {
+  async function run(actions, startEpoch, onStep) {
     const results = [];
-    for (const a of actions) {
+    for (const [i, a] of actions.entries()) {
       if (epoch.current !== startEpoch) {
         results.push(fail("Stopped"));
+        onStep?.(i, results[i]);
         continue;
       }
+      onStep?.(i, null); // running
       let result;
       try {
         result = await execOne(a);
@@ -257,6 +323,7 @@ export default function Playground({ controlRef }) {
       }
       console.log("[executor]", a, result);
       results.push(result);
+      onStep?.(i, result);
       await sleep(STEP_MS); // let React render and let viewers follow along
     }
     return results;
@@ -267,14 +334,27 @@ export default function Playground({ controlRef }) {
   return (
     <RegistryProvider registry={registry}>
       <HStack gap={4} align="stretch" height="100%">
-        <VStack gap={2} width={120}>
+        <VStack gap={2} width={150}>
           <Text type="label">Apps</Text>
           {Object.keys(APPS).map((app) => (
             <DockButton key={app} app={app} active={active === app} onOpen={openApp} />
           ))}
         </VStack>
         <StackItem size="fill" isScrollable>
-          <Card>
+          <VStack gap={4}>
+          {!guideDone && <Guide onRun={(p) => onRun?.(p)} onClose={closeGuide} />}
+          <Card elevation="med" padding={0}>
+            <HStack gap={3} align="center" paddingInline={4} paddingBlock={3}>
+              <AppIcon app={active} />
+              <VStack gap={0.5}>
+                <Heading level={2}>{APPS[active]}</Heading>
+                <Text type="supporting">{APP_META[active].about}</Text>
+              </VStack>
+              <StackItem size="fill" />
+              <Badge label="Practice app" variant="neutral" />
+            </HStack>
+            <Divider />
+            <VStack padding={4}>
             {Object.keys(APPS).map((app) => (
               <StackItem key={app} hidden={active !== app}>
                 <AppErrorBoundary>
@@ -286,7 +366,9 @@ export default function Playground({ controlRef }) {
                 </AppErrorBoundary>
               </StackItem>
             ))}
+            </VStack>
           </Card>
+          </VStack>
         </StackItem>
       </HStack>
       {numbers && <NumbersOverlay registry={registry} active={active} />}
