@@ -15,3 +15,4 @@ class InterpretResponse(BaseModel):
     mode: Literal["rules", "ai"] = "rules"
     actions: list[dict] = []
     unmatched: list[str] = []
+    note: Optional[str] = None  # e.g. why AI mode fell back to Basic mode

@@ -7,24 +7,24 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from .hands import hub
-from .rules import interpret as interpret_rules
+from .interpreters import from_env
 from .schemas import InterpretRequest, InterpretResponse
 
 STATIC_DIR = Path(os.getenv("STATIC_DIR", Path(__file__).resolve().parent.parent / "static"))
-LLM_PROVIDER = os.getenv("LLM_PROVIDER", "none")
+INTERPRETER, LLM_INFO = from_env()
 
 app = FastAPI(title="Vocara")
 
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "mode": "rules" if LLM_PROVIDER == "none" else "ai"}
+    return {"status": "ok", "mode": INTERPRETER.name, **LLM_INFO}
 
 
 @app.post("/interpret", response_model=InterpretResponse)
 def interpret(req: InterpretRequest):
-    # Rules parser is the default and the fallback; the optional LLM tier arrives in Phase 5.
-    result = interpret_rules(req.transcript)
+    # Rules parser is the default and the fallback; the LLM tier only runs when a key is set.
+    result = INTERPRETER.interpret(req.transcript, req.lang)
     print(f"[interpret] {req.transcript!r} -> {len(result['actions'])} actions, "
           f"{len(result['unmatched'])} unmatched (confidence={req.confidence}, lang={req.lang})", flush=True)
     return InterpretResponse(**result)

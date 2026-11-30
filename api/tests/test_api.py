@@ -31,4 +31,4 @@ def test_whitespace_only_is_a_clean_no_op():
 
 
 def test_health():
-    assert client.get("/api/health").json() == {"status": "ok", "mode": "rules"}
+    assert client.get("/api/health").json() == {"status": "ok", "mode": "rules", "provider": "none", "key_set": False}
