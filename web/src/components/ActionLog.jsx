@@ -39,6 +39,7 @@ export default function ActionLog({ entries }) {
                 }
                 label={entry.text}
                 description={`${entry.time} · ${entry.reply}`}
+                descriptionLines={3}
               />
             ))}
           </List>

@@ -85,3 +85,11 @@ typed box keeps working. Recognition is paused while the app speaks.
 pip install -r api/requirements-dev.txt
 pytest api
 ```
+
+## Playground (web/src/playground)
+
+- Every voice-controllable control registers through `useVoiceTarget(label, {kind, aliases})`.
+  `click` fuzzy-matches visible labels; `type` goes to the focused input of the active app.
+- `Playground.jsx` holds the executor: one step every 450 ms with a highlight ring, a history
+  stack for `back`, and an epoch counter so `stop` cancels the running and queued sequences.
+- Page text is original placeholder copy. Never paste Wikipedia text.
