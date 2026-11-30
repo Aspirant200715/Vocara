@@ -8,18 +8,29 @@ import { Button } from "@astryxdesign/core/Button";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { List } from "@astryxdesign/core/List";
 import { Item } from "@astryxdesign/core/Item";
+import { Spinner } from "@astryxdesign/core/Spinner";
 import { useVoiceTarget } from "./registry.jsx";
 
 export default function ChatApp() {
   const [messages, setMessages] = useState([]);
   const [draft, setDraft] = useState("");
+  const [replying, setReplying] = useState(false);
+  const [error, setError] = useState(null);
 
   const send = () => {
     const text = draft.trim();
-    if (!text) return;
+    if (!text) {
+      setError("Type a message first.");
+      return;
+    }
+    setError(null);
     setDraft("");
+    setReplying(true);
     setMessages((m) => [...m, { from: "You", text }]);
-    setTimeout(() => setMessages((m) => [...m, { from: "Assistant", text: "Demo reply: message received." }]), 600);
+    setTimeout(() => {
+      setMessages((m) => [...m, { from: "Assistant", text: "Demo reply: message received." }]);
+      setReplying(false);
+    }, 600);
   };
 
   const inputRef = useVoiceTarget("message", { kind: "input", aliases: ["message box", "chat box"], submit: send, setValue: setDraft });
@@ -41,9 +52,15 @@ export default function ChatApp() {
           ))}
         </List>
       )}
+      {replying && <Spinner size="sm" label="Assistant is replying..." />}
       <HStack gap={2} align="end">
         <StackItem size="fill">
-          <TextInput ref={inputRef} label="Message" width="100%" value={draft} onChange={setDraft} onEnter={send} />
+          <TextInput ref={inputRef} label="Message" width="100%" value={draft} onEnter={send}
+            onChange={(v) => {
+              setDraft(v);
+              setError(null);
+            }}
+            status={error ? { type: "error", message: error } : undefined} />
         </StackItem>
         <Button ref={sendRef} label="Send" variant="primary" clickAction={send} />
       </HStack>

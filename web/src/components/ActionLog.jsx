@@ -7,9 +7,10 @@ import { Item } from "@astryxdesign/core/Item";
 import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
 import { Icon } from "@astryxdesign/core/Icon";
+import { Spinner } from "@astryxdesign/core/Spinner";
 import { prefersReducedMotion } from "../motion.js";
 
-export default function ActionLog({ entries }) {
+export default function ActionLog({ entries, busy }) {
   const newestRef = useRef(null);
 
   // Slide the newest entry in. Skipped for reduced motion.
@@ -22,9 +23,15 @@ export default function ActionLog({ entries }) {
     <Card>
       <VStack gap={3}>
         <Heading level={2}>Action log</Heading>
-        {entries.length === 0 ? (
+        {busy && (
+          <Item
+            startContent={<Spinner size="sm" aria-label="Working" />}
+            label={busy === "interpreting" ? "Understanding your command..." : "Running the steps..."}
+          />
+        )}
+        {entries.length === 0 && !busy ? (
           <Text color="secondary">No commands yet. Speak or type one above.</Text>
-        ) : (
+        ) : entries.length === 0 ? null : (
           <List density="compact" hasDividers header={<Text type="label">Most recent first</Text>}>
             {entries.map((entry, i) => (
               <Item

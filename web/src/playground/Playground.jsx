@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Component, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { VStack } from "@astryxdesign/core/VStack";
 import { HStack } from "@astryxdesign/core/HStack";
@@ -7,6 +7,7 @@ import { Card } from "@astryxdesign/core/Card";
 import { Button } from "@astryxdesign/core/Button";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Text } from "@astryxdesign/core/Text";
+import { Banner } from "@astryxdesign/core/Banner";
 import { prefersReducedMotion } from "../motion.js";
 import { AppScopeProvider, RegistryProvider, bestMatch, createRegistry, orderedButtons, useVoiceTarget } from "./registry.jsx";
 import ChatApp from "./ChatApp.jsx";
@@ -46,6 +47,25 @@ function scrollParent(el) {
   return document.scrollingElement;
 }
 
+/** Keeps one broken mock app from taking down the whole screen. */
+class AppErrorBoundary extends Component {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch(err) {
+    console.log("[playground] app crashed", err);
+  }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <Banner status="error" title="This app hit a problem" collapsible={false}
+        description="The rest of Vocara still works. Switch apps or reload the page to reset it."
+        endContent={<Button label="Reset app" clickAction={() => this.setState({ failed: false })} />} />
+    );
+  }
+}
+
 function DockButton({ app, active, onOpen }) {
   const ref = useVoiceTarget(APPS[app].toLowerCase(), { aliases: [`${APPS[app]} app`, `open ${APPS[app]}`] });
   return (
@@ -67,7 +87,7 @@ function NumbersOverlay({ registry, active }) {
   }, [registry, active]);
   return createPortal(
     items.map(({ n, top, left }) => (
-      <StackItem key={n} style={{ position: "fixed", top, left, zIndex: 1000, pointerEvents: "none" }}>
+      <StackItem key={n} aria-hidden="true" style={{ position: "fixed", top, left, zIndex: 1000, pointerEvents: "none" }}>
         <Badge label={String(n)} variant="info" />
       </StackItem>
     )),
@@ -248,7 +268,7 @@ export default function Playground({ controlRef }) {
     <RegistryProvider registry={registry}>
       <HStack gap={4} align="stretch" height="100%">
         <VStack gap={2} width={120}>
-          <Text type="label" color="secondary">Apps</Text>
+          <Text type="label">Apps</Text>
           {Object.keys(APPS).map((app) => (
             <DockButton key={app} app={app} active={active === app} onOpen={openApp} />
           ))}
@@ -257,11 +277,13 @@ export default function Playground({ controlRef }) {
           <Card>
             {Object.keys(APPS).map((app) => (
               <StackItem key={app} hidden={active !== app}>
+                <AppErrorBoundary>
                 <AppScopeProvider app={app}>
                   {app === "chat" && <ChatApp />}
                   {app === "page" && <PageApp article={article} query={query} setQuery={setQuery} onSearch={(q) => execOne({ type: "search", query: q })} />}
                   {app === "agent" && <AgentApp />}
                 </AppScopeProvider>
+                </AppErrorBoundary>
               </StackItem>
             ))}
           </Card>

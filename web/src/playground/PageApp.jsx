@@ -5,6 +5,7 @@ import { Heading } from "@astryxdesign/core/Heading";
 import { Text } from "@astryxdesign/core/Text";
 import { Button } from "@astryxdesign/core/Button";
 import { TextInput } from "@astryxdesign/core/TextInput";
+import { useState } from "react";
 import { useVoiceTarget } from "./registry.jsx";
 
 export const SECTIONS = ["Early life", "Education", "Business career", "SpaceX", "Personal life", "Public image", "Legacy"];
@@ -28,7 +29,15 @@ function Section({ title, name }) {
 
 /** A wiki-style page. `article` is the searched title, or null for the start page. */
 export default function PageApp({ article, query, setQuery, onSearch }) {
-  const submit = () => query.trim() && onSearch(query.trim());
+  const [error, setError] = useState(null);
+  const submit = () => {
+    if (!query.trim()) {
+      setError("Type a topic to search for.");
+      return;
+    }
+    setError(null);
+    onSearch(query.trim());
+  };
   const inputRef = useVoiceTarget("search box", { kind: "input", aliases: ["search field"], submit, setValue: setQuery });
   const searchRef = useVoiceTarget("search", { aliases: ["go", "find"] });
 
@@ -36,7 +45,12 @@ export default function PageApp({ article, query, setQuery, onSearch }) {
     <VStack gap={4}>
       <HStack gap={2} align="end">
         <StackItem size="fill">
-          <TextInput ref={inputRef} type="search" label="Search the encyclopedia" width="100%" value={query} onChange={setQuery} onEnter={submit} />
+          <TextInput ref={inputRef} type="search" label="Search the encyclopedia" width="100%" value={query} onEnter={submit}
+            onChange={(v) => {
+              setQuery(v);
+              setError(null);
+            }}
+            status={error ? { type: "error", message: error } : undefined} />
         </StackItem>
         <Button ref={searchRef} label="Search" variant="primary" clickAction={submit} />
       </HStack>
