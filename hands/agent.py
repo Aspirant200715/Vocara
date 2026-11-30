@@ -19,7 +19,8 @@ import subprocess
 import time
 import webbrowser
 from pathlib import Path
-from urllib.parse import quote_plus, urlparse
+import urllib.request
+from urllib.parse import quote, quote_plus, urlencode, urlparse
 
 import yaml
 
@@ -46,6 +47,34 @@ SITE_SEARCH = {
     "duckduckgo.com": "https://duckduckgo.com/?q=",
     "google.": GOOGLE_SEARCH,
 }
+
+
+def wiki_lookup(query: str, heading: str):
+    """(article title, section anchor) from Wikipedia's API, so a spoken "spacex" finds "#SpaceX".
+    Returns (None, None) on any failure; the caller falls back to search URL + find-in-page."""
+    def get(params):
+        url = "https://en.wikipedia.org/w/api.php?" + urlencode({**params, "format": "json"})
+        req = urllib.request.Request(url, headers={"User-Agent": "Vocara/0.1 (voice control desktop agent)"})
+        with urllib.request.urlopen(req, timeout=4) as r:
+            return json.load(r)
+
+    try:
+        hits = get({"action": "query", "list": "search", "srsearch": query, "srlimit": 1})["query"]["search"]
+        if not hits:
+            return None, None
+        title = hits[0]["title"]
+        sections = get({"action": "parse", "page": title, "prop": "sections", "redirects": 1})["parse"]["sections"]
+        want = heading.strip().lower()
+        for s in sections:
+            if s["line"].strip().lower() == want:
+                return title, s["anchor"]
+        for s in sections:  # "career" -> "Business career"
+            if want in s["line"].lower():
+                return title, s["anchor"]
+        return title, None
+    except Exception as err:  # offline, API change, odd input
+        log.info("wikipedia lookup failed: %s", err)
+        return None, None
 
 
 class Failure(Exception):
@@ -82,7 +111,7 @@ class RealBackend:
             self.gui.scroll(clicks)
 
     def open_url(self, url):
-        webbrowser.open(url)
+        webbrowser.open_new_tab(url)  # always a new tab, never the Vocara tab
 
     def launch(self, argv):
         subprocess.Popen(argv)
@@ -137,8 +166,10 @@ class DryBackend:
 
 
 class Agent:
-    def __init__(self, apps: dict, backend, os_name=None, focus_delay=1.5, page_delay=2.0):
+    def __init__(self, apps: dict, backend, os_name=None, focus_delay=1.5, page_delay=2.0, lookup=wiki_lookup):
         self.apps, self.io = apps, backend
+        self.lookup = lookup
+        self.plan, self.step = [], 0  # the current run, so a step can see what comes next
         self.os = os_name or platform.system()
         self.mod = "command" if self.os == "Darwin" else "ctrl"
         self.focus_delay = focus_delay
@@ -154,6 +185,7 @@ class Agent:
     def begin_run(self, actions: list):
         """Called before every run of actions."""
         self.tab_open = False
+        self.plan, self.step = list(actions), 0
         first = next((a.get("type") for a in actions if a.get("type") not in NO_OPS), None)
         # "type hello" said after "open claude": clicking Vocara's mic moved focus away, so bring the app back.
         if first in ("type", "press", "scroll") and self.app and self.app != "browser":
@@ -183,17 +215,9 @@ class Agent:
         self.tab_open, self.app = True, "browser"
         self.site = urlparse(url).hostname
 
-    def navigate(self, url):
-        """Reuse the tab this run opened; otherwise open a new tab (never the Vocara tab)."""
-        if not self.tab_open:
-            self.open_tab(url)
-            return
-        self.io.hotkey(self.mod, "l")
-        self.io.sleep(0.2)
-        self.io.write(url)
-        self.io.hotkey("enter")
-        self.io.sleep(self.page_delay)
-        self.site = urlparse(url).hostname
+    def next_type(self):
+        """Type of the action after the one running now, within this run."""
+        return self.plan[self.step]["type"] if self.step < len(self.plan) else None
 
     def search_url(self, query):
         host = self.site or ""
@@ -216,6 +240,7 @@ class Agent:
 
     # ------------------------------------------------------------ actions
     def execute(self, a: dict) -> str:
+        self.step += 1
         kind = a.get("type")
         if kind not in ALLOWED:
             raise Failure(f"{kind} is not an allowed action.")
@@ -229,8 +254,12 @@ class Agent:
         url = a["url"]
         if not url.startswith(("https://", "http://")):
             raise Failure("Only web addresses can be opened.")
-        self.open_tab(url)
         self.article = None
+        if self.next_type() in ("search", "goto_section"):
+            # "open YouTube and search cats": go straight to the results page in one tab.
+            self.site = urlparse(url).hostname
+            return f"Going to {self.site}"
+        self.open_tab(url)
         return f"Opened {self.site}"
 
     def do_open_app(self, a):
@@ -264,24 +293,32 @@ class Agent:
 
     def do_search(self, a):
         q = a["query"]
-        url = self.search_url(q)  # on the site this agent last opened, else Google; new tab unless this run opened one
-        self.navigate(url)
+        url = self.search_url(q)  # on the site this agent last opened, else Google
         if "wikipedia.org" in url:
-            self.article = q
+            self.article, self.site = q, "en.wikipedia.org"
+            if self.next_type() == "goto_section":
+                return f"Found {q} on Wikipedia"  # the section step opens the article at the right place
+            self.open_tab(url)
             return f"Searched Wikipedia for {q}"
+        self.open_tab(url)
         return f"Searched {self.site} for {q}"
 
     def do_goto_section(self, a):
         heading = a["heading"]
-        wiki = self.article and self.site and "wikipedia.org" in self.site
-        # A cased heading ("SpaceX") likely matches the Wikipedia anchor; otherwise use find-in-page.
-        if wiki and (heading != heading.lower() or not self.tab_open):
-            self.navigate(WIKI_SEARCH + quote_plus(self.article) + "#" + a.get("anchor", heading.replace(" ", "_")))
-        elif self.tab_open:
+        if self.article and self.site and "wikipedia.org" in self.site:
+            title, anchor = self.lookup(self.article, heading)
+            if title and anchor:
+                self.open_tab(f"https://en.wikipedia.org/wiki/{quote(title.replace(' ', '_'))}#{anchor}")
+                return f"Went to {heading}"
+            # No exact anchor: open the article, then find the words on the page.
+            self.open_tab(f"https://en.wikipedia.org/wiki/{quote(title.replace(' ', '_'))}" if title
+                          else WIKI_SEARCH + quote_plus(self.article))
             self.find_in_page(heading)
-        else:
-            raise Failure("Open a page first, for example: open Wikipedia, search Elon Musk and go to SpaceX.")
-        return f"Went to {heading}"
+            return f"Searched the page for {heading}"
+        if self.tab_open:
+            self.find_in_page(heading)
+            return f"Searched the page for {heading}"
+        raise Failure("Open a page first, for example: open Wikipedia, search Elon Musk and go to SpaceX.")
 
     def do_type(self, a):
         self.type_text(a["text"])

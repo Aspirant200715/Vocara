@@ -45,25 +45,44 @@ def test_unknown_app_fails_cleanly():
         agent.execute({"type": "open_app", "name": "blender"})
 
 
-def test_wikipedia_flow_reuses_tab_and_jumps_to_anchor():
-    agent, io = make()
-    agent.execute({"type": "open_url", "url": "https://en.wikipedia.org"})
-    agent.execute({"type": "search", "query": "Elon Musk"})
-    agent.execute({"type": "goto_section", "heading": "SpaceX", "anchor": "SpaceX"})
-    assert io.calls[0] == ("open_url", "https://en.wikipedia.org")
-    writes = [c[1] for c in io.calls if c[0] == "write"]
-    assert writes[0] == "https://en.wikipedia.org/w/index.php?go=Go&search=Elon+Musk"
-    assert writes[1].endswith("search=Elon+Musk#SpaceX")
-    assert ("hotkey", "ctrl", "l") in io.calls  # same tab, via the address bar
+def fake_lookup(query, heading):
+    return ("Elon Musk", "SpaceX") if heading.lower() == "spacex" else ("Elon Musk", None)
 
 
-def test_lowercase_heading_uses_find_in_page():
+def run(agent, actions):
+    agent.begin_run(actions)
+    for a in actions:
+        agent.execute(a)
+
+
+def test_wikipedia_flow_opens_one_tab_at_the_right_section():
     agent, io = make()
-    agent.execute({"type": "open_url", "url": "https://en.wikipedia.org"})
-    agent.execute({"type": "search", "query": "elon musk"})
-    io.calls.clear()
-    agent.execute({"type": "goto_section", "heading": "spacex", "anchor": "Spacex"})
-    assert io.calls[0] == ("hotkey", "ctrl", "f") and ("write", "spacex") in io.calls
+    agent.lookup = fake_lookup
+    run(agent, [{"type": "open_url", "url": "https://en.wikipedia.org"}, {"type": "search", "query": "elon musk"},
+                {"type": "goto_section", "heading": "spacex", "anchor": "Spacex"}])
+    assert io.calls == [("open_url", "https://en.wikipedia.org/wiki/Elon_Musk#SpaceX")]
+
+
+def test_unknown_section_opens_article_then_finds_text():
+    agent, io = make()
+    agent.lookup = fake_lookup
+    run(agent, [{"type": "open_url", "url": "https://en.wikipedia.org"}, {"type": "search", "query": "elon musk"},
+                {"type": "goto_section", "heading": "hobbies"}])
+    assert io.calls[0] == ("open_url", "https://en.wikipedia.org/wiki/Elon_Musk")
+    assert ("hotkey", "ctrl", "f") in io.calls and ("write", "hobbies") in io.calls
+
+
+def test_open_site_then_search_goes_straight_to_results():
+    agent, io = make()
+    run(agent, [{"type": "open_url", "url": "https://www.youtube.com"}, {"type": "search", "query": "lofi music"}])
+    assert io.calls == [("open_url", "https://www.youtube.com/results?search_query=lofi+music")]
+
+
+def test_no_keyboard_navigation_ever():
+    agent, io = make()
+    run(agent, [{"type": "open_url", "url": "https://www.google.com"}, {"type": "search", "query": "cats"},
+                {"type": "search", "query": "dogs"}])
+    assert all(c[0] == "open_url" for c in io.calls) and len(io.calls) == 2
 
 
 def test_goto_section_outside_browser_fails():
@@ -130,15 +149,6 @@ def test_a_new_run_never_reuses_the_active_tab():
     assert ("hotkey", "ctrl", "l") not in io.calls
 
 
-def test_open_site_then_search_in_one_run_uses_that_site():
-    agent, io = make()
-    agent.begin_run([])
-    agent.execute({"type": "open_url", "url": "https://www.google.com"})
-    agent.execute({"type": "search", "query": "cats"})
-    assert io.calls[0] == ("open_url", "https://www.google.com")
-    assert ("write", "https://www.google.com/search?q=cats") in io.calls
-
-
 def test_plain_search_with_no_site_opens_google_in_a_new_tab():
     agent, io = make()
     agent.begin_run([{"type": "search", "query": "apple fold reviews"}])
@@ -161,11 +171,3 @@ def test_refocus_failure_stops_the_run():
         agent.begin_run([{"type": "type", "text": "hello"}])
 
 
-def test_section_in_a_later_command_opens_the_article_in_a_new_tab():
-    agent, io = make()
-    agent.execute({"type": "open_url", "url": "https://en.wikipedia.org"})
-    agent.execute({"type": "search", "query": "Elon Musk"})
-    agent.begin_run([{"type": "goto_section", "heading": "spacex"}])
-    io.calls.clear()
-    agent.execute({"type": "goto_section", "heading": "spacex", "anchor": "Spacex"})
-    assert io.calls[0] == ("open_url", "https://en.wikipedia.org/w/index.php?go=Go&search=Elon+Musk#Spacex")
