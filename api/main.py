@@ -6,6 +6,7 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from .rules import interpret as interpret_rules
 from .schemas import InterpretRequest, InterpretResponse
 
 STATIC_DIR = Path(os.getenv("STATIC_DIR", Path(__file__).resolve().parent.parent / "static"))
@@ -21,9 +22,11 @@ def health():
 
 @app.post("/interpret", response_model=InterpretResponse)
 def interpret(req: InterpretRequest):
-    # Phase 1 stub: echo the transcript. The rules parser lands in Phase 2.
-    print(f"[interpret] {req.transcript!r} confidence={req.confidence} lang={req.lang}", flush=True)
-    return InterpretResponse(transcript=req.transcript)
+    # Rules parser is the default and the fallback; the optional LLM tier arrives in Phase 5.
+    result = interpret_rules(req.transcript)
+    print(f"[interpret] {req.transcript!r} -> {len(result['actions'])} actions, "
+          f"{len(result['unmatched'])} unmatched (confidence={req.confidence}, lang={req.lang})", flush=True)
+    return InterpretResponse(**result)
 
 
 if STATIC_DIR.is_dir():
