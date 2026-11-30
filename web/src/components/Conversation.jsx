@@ -24,13 +24,6 @@ const GREETING_STYLE = {
   color: "transparent",
 };
 
-const STATUS = {
-  idle: "Tap the mic and say what you want done.",
-  listening: "Listening…",
-  interpreting: "Understanding…",
-  acting: "Working on it…",
-  speaking: "Replying…",
-};
 
 function Message({ m }) {
   if (m.role === "user") {
@@ -66,10 +59,22 @@ function Message({ m }) {
   );
 }
 
-function EmptyState({ phase, listening, onMic, suggestions, onRun, micSupported, note }) {
+function EmptyState({ phase, listening, interim, onMic, suggestions, onRun, micSupported, note }) {
+  if (listening || interim) {
+    return (
+      <VStack hAlign="center" gap={4} paddingBlock={4} paddingInline={6}>
+        <VoiceOrb phase={phase} size={132} />
+        <Text type="label">Listening…</Text>
+        <Heading level={2} type="display-3" justify="center" textWrap="balance">
+          {interim || "Go ahead, I'm listening."}
+        </Heading>
+        <Button label="Stop listening" icon={<Icon icon="stop" />} clickAction={onMic} />
+      </VStack>
+    );
+  }
   return (
-    <VStack hAlign="center" gap={5} paddingBlock={6} paddingInline={4}>
-      <VoiceOrb phase={phase} size={132} />
+    <VStack hAlign="center" gap={3} paddingBlock={2} paddingInline={4}>
+      <VoiceOrb phase={phase} size={88} />
       <VStack hAlign="center" gap={1}>
         <Heading level={2} type="display-1" style={GREETING_STYLE}>Hi, I'm Vocara</Heading>
         <Text type="large" justify="center">Tell me what to do on your computer. I open apps, search, type and click for you.</Text>
@@ -79,16 +84,16 @@ function EmptyState({ phase, listening, onMic, suggestions, onRun, micSupported,
         disabledMessage="Voice needs Chrome or Edge" clickAction={onMic} />
       <HStack gap={3} wrap="wrap" hAlign="center">
         {suggestions.map((s) => (
-          <ClickableCard key={s.phrase} label={`Try: ${s.phrase}`} onClick={() => onRun(s.phrase)} width={250} elevation="low">
-            <VStack gap={2}>
-              <HStack>
-                <Card variant={s.color} padding={1.5}>
-                  <Icon icon={s.icon} />
-                </Card>
-              </HStack>
-              <Text weight="semibold">{s.title}</Text>
-              <Text type="supporting">“{s.phrase}”</Text>
-            </VStack>
+          <ClickableCard key={s.phrase} label={`Try: ${s.phrase}`} onClick={() => onRun(s.phrase)} width={300} elevation="low" padding={3}>
+            <HStack gap={3} align="start">
+              <Card variant={s.color} padding={1.5}>
+                <Icon icon={s.icon} />
+              </Card>
+              <VStack gap={0.5}>
+                <Text weight="semibold">{s.title}</Text>
+                <Text type="supporting">“{s.phrase}”</Text>
+              </VStack>
+            </HStack>
           </ClickableCard>
         ))}
       </HStack>
@@ -104,7 +109,6 @@ export default function Conversation({
 }) {
   const listening = speech.state === "listening";
   const toggleMic = () => (listening ? speech.stop() : speech.start());
-  const caption = speech.interim || STATUS[phase] || speech.error?.message;
 
   return (
     <VStack height="100%">
@@ -112,10 +116,6 @@ export default function Conversation({
       <ChatLayout
         density="spacious"
         style={{ flex: 1, minHeight: 0 }}
-        emptyState={
-          <EmptyState phase={phase} listening={listening} onMic={toggleMic} suggestions={suggestions}
-            onRun={onRun} micSupported={speech.supported} note={note} />
-        }
         composer={
           <ChatComposer
             value={typed}
@@ -125,14 +125,6 @@ export default function Conversation({
             input={<ChatComposerInput label="Type a command" placeholder="Ask Vocara to do something, or tap the mic…" />}
             isStopShown={busy === "acting"}
             onStop={onStop}
-            drawer={
-              phase !== "idle" || speech.interim ? (
-                <HStack gap={2} align="center" paddingInline={3} paddingBlock={2}>
-                  <VoiceOrb phase={phase} size={22} />
-                  <Text>{caption}</Text>
-                </HStack>
-              ) : null
-            }
             sendActions={
               <Button
                 ref={micRef}
@@ -158,11 +150,27 @@ export default function Conversation({
           />
         }
       >
+        {messages.length === 0 && (
+          <VStack paddingBlockStart={2}>
+            <EmptyState phase={phase} listening={listening} interim={speech.interim} onMic={toggleMic} suggestions={suggestions}
+              onRun={onRun} micSupported={speech.supported} note={note} />
+          </VStack>
+        )}
         {messages.length > 0 && (
           <ChatMessageList>
             {messages.map((m) => (
               <Message key={m.id} m={m} />
             ))}
+            {(listening || speech.interim) && (
+              <ChatMessage sender="user">
+                <ChatMessageBubble variant="ghost">
+                  <HStack gap={2} align="center">
+                    <VoiceOrb phase={phase} size={20} />
+                    <Text color={speech.interim ? "primary" : "secondary"}>{speech.interim || "Listening…"}</Text>
+                  </HStack>
+                </ChatMessageBubble>
+              </ChatMessage>
+            )}
           </ChatMessageList>
         )}
       </ChatLayout>

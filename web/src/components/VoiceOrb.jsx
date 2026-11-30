@@ -1,15 +1,16 @@
 import { useEffect, useId } from "react";
 import gsap from "gsap";
 import { StackItem } from "@astryxdesign/core/Stack";
+import { HStack } from "@astryxdesign/core/HStack";
 import { prefersReducedMotion } from "../motion.js";
 
 // Breathing speed and size per voice state: calm when idle, lively while listening or speaking.
 const MOTION = {
   idle: { scale: 1.04, beat: 2.4, spin: 14 },
-  listening: { scale: 1.16, beat: 0.55, spin: 4 },
+  listening: { scale: 1.1, beat: 0.55, spin: 4 },
   interpreting: { scale: 1.08, beat: 0.9, spin: 6 },
   acting: { scale: 1.08, beat: 0.9, spin: 6 },
-  speaking: { scale: 1.12, beat: 0.32, spin: 5 },
+  speaking: { scale: 1.08, beat: 0.32, spin: 5 },
   error: { scale: 1, beat: 1, spin: 0 },
 };
 
@@ -35,6 +36,7 @@ export default function VoiceOrb({ phase = "idle", size = 150 }) {
   }, [phase, cls]);
 
   return (
+    <HStack padding={size >= 60 ? 3 : 1} hAlign="center" align="center">
     <StackItem
       className={cls}
       aria-hidden="true"
@@ -43,9 +45,10 @@ export default function VoiceOrb({ phase = "idle", size = 150 }) {
         height: size,
         borderRadius: "var(--radius-full)",
         background: GRADIENT,
-        boxShadow: `0 0 ${Math.round(size / 3)}px var(--color-data-categorical-purple)`,
+        boxShadow: `0 0 ${Math.round(size / 4)}px var(--color-data-categorical-purple)`,
         opacity: phase === "error" ? 0.4 : phase === "idle" ? 0.85 : 1,
       }}
     />
+    </HStack>
   );
 }
